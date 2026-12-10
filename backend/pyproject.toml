@@ -1,0 +1,41 @@
+[project]
+name = "docmind-backend"
+version = "0.1.0"
+description = "docmind backend: ingestion, retrieval and answering API"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.166.0",
+    "uvicorn[standard]>=0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# PTH: use pathlib (CLAUDE.md: Windows dev, Linux deploy). S: bandit security checks.
+select = ["E", "F", "W", "I", "B", "UP", "S", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+files = ["app", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Unit tests run offline. Tests that call real LLMs or external APIs are marked
+# `integration` and only run when asked for: uv run pytest -m integration
+addopts = "-m 'not integration'"
+markers = ["integration: calls real external services; excluded by default"]

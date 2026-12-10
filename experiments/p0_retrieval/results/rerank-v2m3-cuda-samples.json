@@ -1,0 +1,29 @@
+{
+ "task": "rerank-v2m3",
+ "model": "BAAI/bge-reranker-v2-m3",
+ "method": "transformers forward pass, timed directly",
+ "device": "cuda",
+ "threads": 14,
+ "dtype": "float16",
+ "torch": "2.14.1+cu126",
+ "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 366,
+ "avg_chunk_chars": 391,
+ "avg_chunk_tokens": 100,
+ "load_seconds": 8.45,
+ "rerank": {
+  "20": {
+   "repeats": 5,
+   "median_ms": 86,
+   "max_ms": 300
+  },
+  "50": {
+   "repeats": 5,
+   "median_ms": 675,
+   "max_ms": 676
+  }
+ },
+ "rss_mb_added": 2103,
+ "gpu_peak_mb": 1654
+}

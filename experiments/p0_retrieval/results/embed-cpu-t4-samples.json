@@ -1,0 +1,27 @@
+{
+ "task": "embed",
+ "model": "BAAI/bge-m3",
+ "method": "transformers forward pass, timed directly",
+ "device": "cpu",
+ "threads": 4,
+ "dtype": "float32",
+ "torch": "2.14.1+cu126",
+ "gpu": null,
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 366,
+ "avg_chunk_chars": 391,
+ "avg_chunk_tokens": 100,
+ "load_seconds": 4.97,
+ "passages": {
+  "count": 256,
+  "batch_size": 16,
+  "seconds": 70.93,
+  "per_second": 3.6
+ },
+ "query_ms": {
+  "count": 20,
+  "median": 50.6,
+  "p95": 60.1
+ },
+ "rss_mb_added": 1638
+}

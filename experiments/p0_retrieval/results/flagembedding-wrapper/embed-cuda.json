@@ -1,0 +1,27 @@
+{
+ "task": "embed",
+ "model": "BAAI/bge-m3",
+ "device": "cuda",
+ "threads": 14,
+ "fp16": true,
+ "torch": "2.14.1+cu126",
+ "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 48,
+ "avg_chunk_chars": 386,
+ "load_seconds": 2.83,
+ "avg_chunk_tokens": 243,
+ "passages": {
+  "count": 256,
+  "batch_size": 32,
+  "seconds": 2.22,
+  "per_second": 115.1
+ },
+ "query_ms": {
+  "count": 20,
+  "median": 24.6,
+  "p95": 39.9
+ },
+ "rss_mb_added": 2184,
+ "gpu_peak_mb": 1454
+}

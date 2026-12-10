@@ -1,0 +1,30 @@
+[project]
+name = "docmind-p0-parsing-paddle"
+version = "0"
+description = "P0 parsing comparison: PaddleOCR PP-StructureV3 and PaddleOCR-VL (local, GPU)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "paddlepaddle-gpu==3.3.1",
+    "paddleocr[doc-parser]>=3.8,<3.9",
+    "nvidia-cudnn-cu12==9.5.1.17",
+    "nvidia-cublas-cu12==12.6.4.1",
+]
+
+[tool.uv]
+package = false
+# Local experiment on the Windows dev machine only.
+environments = ["sys_platform == 'win32'"]
+
+[tool.uv.sources]
+paddlepaddle-gpu = { index = "paddle-cu126" }
+
+[[tool.uv.index]]
+name = "paddle-cu126"
+url = "https://www.paddlepaddle.org.cn/packages/stable/cu126/"
+explicit = true
+
+[[tool.uv.index]]
+# Tsinghua PyPI mirror: much faster than pypi.org from mainland China.
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

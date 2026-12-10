@@ -1,0 +1,26 @@
+{
+ "task": "embed",
+ "model": "BAAI/bge-m3",
+ "device": "cpu",
+ "threads": 4,
+ "fp16": false,
+ "torch": "2.14.1+cu126",
+ "gpu": null,
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 48,
+ "avg_chunk_chars": 386,
+ "load_seconds": 1.47,
+ "avg_chunk_tokens": 243,
+ "passages": {
+  "count": 256,
+  "batch_size": 16,
+  "seconds": 130.72,
+  "per_second": 2.0
+ },
+ "query_ms": {
+  "count": 20,
+  "median": 108.8,
+  "p95": 117.7
+ },
+ "rss_mb_added": 1563
+}

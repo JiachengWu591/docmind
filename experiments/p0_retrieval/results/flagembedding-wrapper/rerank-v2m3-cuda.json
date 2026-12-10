@@ -1,0 +1,32 @@
+{
+ "task": "rerank-v2m3",
+ "model": "BAAI/bge-reranker-v2-m3",
+ "device": "cuda",
+ "threads": 14,
+ "fp16": true,
+ "torch": "2.14.1+cu126",
+ "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 48,
+ "avg_chunk_chars": 386,
+ "load_seconds": 3.66,
+ "avg_chunk_tokens": 243,
+ "rerank": {
+  "20": {
+   "repeats": 5,
+   "median_ms": 546,
+   "max_ms": 599
+  },
+  "50": {
+   "repeats": 5,
+   "median_ms": 1353,
+   "max_ms": 1356
+  }
+ },
+ "sanity": {
+  "question": "test 集每次发布可以跑几次？",
+  "top_chunk_start": "test 集只跑一次。跑完以后，不要为了让 test 上的结果好看回头改方案。做完就停，等我判题和验收。\n```\n\n**你的验收**：用判题表判完全部 test"
+ },
+ "rss_mb_added": 1118,
+ "gpu_peak_mb": 1654
+}

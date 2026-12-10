@@ -1,0 +1,28 @@
+{
+ "task": "rerank-base",
+ "model": "BAAI/bge-reranker-base",
+ "method": "transformers forward pass, timed directly",
+ "device": "cpu",
+ "threads": 4,
+ "dtype": "float32",
+ "torch": "2.14.1+cu126",
+ "gpu": null,
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 366,
+ "avg_chunk_chars": 391,
+ "avg_chunk_tokens": 100,
+ "load_seconds": 6.04,
+ "rerank": {
+  "20": {
+   "repeats": 3,
+   "median_ms": 1614,
+   "max_ms": 5642
+  },
+  "50": {
+   "repeats": 3,
+   "median_ms": 8852,
+   "max_ms": 14040
+  }
+ },
+ "rss_mb_added": 1963
+}

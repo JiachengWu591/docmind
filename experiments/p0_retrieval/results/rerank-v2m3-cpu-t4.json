@@ -1,0 +1,32 @@
+{
+ "task": "rerank-v2m3",
+ "model": "BAAI/bge-reranker-v2-m3",
+ "method": "transformers forward pass, timed directly",
+ "device": "cpu",
+ "threads": 4,
+ "dtype": "float32",
+ "torch": "2.14.1+cu126",
+ "gpu": null,
+ "machine": "Windows 11, 20 logical CPUs",
+ "distinct_chunks": 48,
+ "avg_chunk_chars": 386,
+ "avg_chunk_tokens": 243,
+ "load_seconds": 7.3,
+ "rerank": {
+  "20": {
+   "repeats": 3,
+   "median_ms": 19531,
+   "max_ms": 21356
+  },
+  "50": {
+   "repeats": 3,
+   "median_ms": 46647,
+   "max_ms": 46982
+  }
+ },
+ "sanity": {
+  "question": "test 集每次发布可以跑几次？",
+  "top_chunk_start": "test 集只跑一次。跑完以后，不要为了让 test 上的结果好看回头改方案。做完就停，等我判题和验收。\n```\n\n**你的验收**：用判题表判完全部 test"
+ },
+ "rss_mb_added": 2965
+}

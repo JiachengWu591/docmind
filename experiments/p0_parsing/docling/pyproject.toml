@@ -1,0 +1,30 @@
+[project]
+name = "docmind-p0-parsing-docling"
+version = "0"
+description = "P0 parsing comparison: Docling (local, GPU)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "docling>=2.157",
+    "torch==2.14.1",
+    "torchvision",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32'"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+torchvision = { index = "pytorch-cu126" }
+
+[[tool.uv.index]]
+# Nanjing University mirror of download.pytorch.org/whl/cu126 (same as p0_retrieval).
+name = "pytorch-cu126"
+url = "https://mirrors.nju.edu.cn/pytorch/whl/cu126"
+explicit = true
+
+[[tool.uv.index]]
+# Tsinghua PyPI mirror: much faster than pypi.org from mainland China.
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

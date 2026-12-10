@@ -1,0 +1,27 @@
+[project]
+name = "docmind-p0-retrieval"
+version = "0"
+description = "P0 speed test: bge-m3 embedding and bge rerankers on GPU and CPU"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.14.1",
+    # Timed directly with transformers: FlagEmbedding runs an extra full forward pass to
+    # probe the batch size on every call, which doubles small-batch timings.
+    "transformers>=5.27",
+    "psutil>=7",
+]
+
+[tool.uv]
+package = false
+# Local experiment on the Windows dev machine only.
+environments = ["sys_platform == 'win32'"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+
+[[tool.uv.index]]
+# Nanjing University mirror of download.pytorch.org/whl/cu126 (much faster from mainland
+# China). The installed wheel was checked against the official sha256; see README.md.
+name = "pytorch-cu126"
+url = "https://mirrors.nju.edu.cn/pytorch/whl/cu126"
+explicit = true

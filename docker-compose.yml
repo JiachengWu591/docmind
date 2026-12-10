@@ -1,0 +1,51 @@
+# docmind: every service in one stack. `docker compose up -d` starts it all.
+# Secrets come from .env, which is never committed; copy .env.example to .env first.
+# P0 skeleton: database, backend and frontend. The background worker joins in P2.
+
+services:
+  db:
+    # Plain Postgres with the pgvector extension available. Whether retrieval uses
+    # pgvector or Qdrant is decided in P0 (DECISIONS D-004); app data lives here either way.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: docmind
+      POSTGRES_USER: docmind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docmind -d docmind"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://docmind:${POSTGRES_PASSWORD}@db:5432/docmind
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

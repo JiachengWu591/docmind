@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Secrets: API keys only ever come from environment variables
+.env
+.env.*
+!.env.example
+
+# User data and private evaluation data: never committed (PROJECT_SPEC §5, §7)
+data/samples/
+data/uploads/
+data/eval_private/
+data/cache/
+# Parser outputs and comparisons of the private samples
+data/reports/
+
+# Local model weights and indexes
+models/
+*.safetensors
+*.onnx
+qdrant_storage/
+pgdata/
+
+# Database dumps and backups
+*.dump
+backups/

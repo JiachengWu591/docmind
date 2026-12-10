@@ -1,0 +1,81 @@
+# CLAUDE.md：docmind 的工作规则
+
+完整设计见 `PROJECT_SPEC.md`，本文件只写必须遵守的规则和已知的坑。
+
+## 工作方式
+
+- 按阶段推进（P0–P7），每个阶段的任务见 `IMPLEMENTATION_PROMPTS.md`。每个阶段结束写
+  `docs/reports/P*.md`，写明做了什么、数字、没做到什么。**停下来等项目所有者验收**：只有当
+  `docs/DECISIONS.md` 的验收记录表里填了这个阶段的验收日期，才能开始下一阶段。
+- 设计上的选择（解析方案、检索方案、阈值、部署位置、依赖）一律写进 `docs/DECISIONS.md`，并写明理由。
+- 改 `PROJECT_SPEC.md` 要先问项目所有者。
+- 术语："入库"只指上传之后的解析、切块、建索引；文件不进 Git 仓库，一律写"不提交进仓库"。
+
+## 绝对不能做的事
+
+- **不在 test 集上调参或定阈值。** 调参只用 dev 集；test 集每次发布前只跑一次。
+- **用户数据不提交进仓库。** 上传的文件、问题原文、私有评测集都放在 gitignore 掉的 `data/` 下面。
+  仓库里只提交逐题的编号和判定结果，以及用公开文档做的演示集。
+- **日志里不记问题原文**，只记次数、耗时、费用和错误类型。
+- **空间过滤必须写在检索查询里面**，不能查完再过滤。每次改检索代码，都要跑跨空间泄露测试（这个测试
+  在 P3 跟检索代码一起写）。
+- **每个 API 端点都要求登录并检查空间归属**，从 P2 的第一个端点开始。每加一个端点，就同时加上"未登录
+  和跨空间访问被拒绝"的测试。
+- **没有出处的回答不能返回给用户。** 出处检查失败就丢弃回答并报错。
+- **不自己写密码学或认证逻辑**，用成熟的库。
+- **不提交任何密钥**；大模型 API 的月费用上限写死在配置里。
+- **README 里的数字不手改**，一律由 `eval/verify.py` 从 `eval/rows/` 里提交的逐题结果和每天的运行汇总
+  （`eval/rows/ops/`）重新生成。
+
+## 加依赖之前
+
+先查许可证并写进 `DECISIONS.md`。默认避开 AGPL，除非项目所有者已经决定接受。
+
+## 已知的坑
+
+- **中文关键词检索**：Postgres 自带的全文检索不会切中文，要么加中文分词，要么用 bge-m3 的稀疏向量。
+- **坐标系**：PDF 的坐标原点在左下角，图片和网页的在左上角。高亮框的坐标换算要写测试。一个文本块可能
+  跨页，坐标存成（页码, 坐标框）的列表；PPTX 和图片的坐标都按入库时转换出的 PDF 算。
+- **LibreOffice 转 PPTX**：Docker 镜像里要装中文字体（例如 Noto CJK），否则转出来的中文是方框；换字体
+  或升级 LibreOffice 之后要重新抽查转换效果。
+- **扫描件 OCR 很慢**：入库必须放在后台任务里，不能阻塞上传请求。
+- **Docling 关掉公式识别后会丢公式**：公式区域整块变成 `<!-- formula-not-decoded -->`，文字版 PDF 也一样。
+  原文在公式对象的 `orig` 字段里，输出文本块时要用它（P0 报告 §3.2）。
+- **PDF 文字层可能有乱码**：字体没有 Unicode 映射的符号会抽成 U+FFFD（"�"），P0 里一张表的 ✓/✗ 全丢了。
+  出现 U+FFFD 的页要改用 OCR 重新解析（DECISIONS D-003）。
+- **Windows 开发，Linux 部署**：路径用 `pathlib`，文件一律显式写 `encoding="utf-8"`；
+  所有服务都在 Docker 里跑一遍再部署。
+- **单元测试离线运行**：大模型和外部 API 一律用假的实现代替，只有标明为集成测试的才真的调用
+  （pytest 标记 `integration`，默认不跑，要跑时用 `uv run pytest -m integration`）。
+- **前端不用 `next/font/google`**：它在构建时从 Google 下载字体，大陆服务器上会失败。用系统字体栈，
+  需要特定字体就放进仓库本地加载。
+- **npm 在本机经常超时**：用 `npm install --registry=https://registry.npmmirror.com` 装。装完后
+  `package-lock.json` 里的 `resolved` 地址要改回 `https://registry.npmjs.org/`（包和校验值一样），
+  CI 依赖这个地址。
+- **FlagEmbedding 的 `BGEM3FlagModel` / `FlagReranker` 不要放在在线查询路径上**：它们每次调用都先多跑
+  一遍完整前向来试批大小，单个问题的耗时会翻倍（P0 报告 §4.2）。在线路径直接用 transformers。
+- **CPU 上的重排序很慢**：本机 CPU 4 线程下，bge-reranker-v2-m3 重排 20 块要约 20 秒，base 版约 5.5 秒
+  （P0 报告 §4.2）。改检索或部署方案时要把延迟算进去。
+- **模型文件**：用 `python scripts/download_models.py E:/models` 从 ModelScope 下载，会按 Hugging Face
+  公布的 sha256 核对。
+- **`E:/models` 和 `E:/hf-cache` 里有本项目以外的模型**（你的其他项目用的），不要清理或删除。本项目的
+  模型在 `E:/models/BAAI`、`E:/models/docling`、`E:/models/paddlex`。
+- **飞桨、Docling 在 Windows 上的坑**（缺 cuDNN、默认缓存在 C 盘、公式模型要 triton、Hugging Face
+  下载卡住）见 `experiments/p0_parsing/README.md`。
+- **LibreOffice** 装在 `E:\LibreOffice`（`E:/LibreOffice/program/soffice.exe`），不在默认的 C 盘路径。
+- **C 盘空间紧**：本机 C 盘只剩约 25 GB。模型缓存（`HF_HOME`）、uv 缓存、Docker 镜像都放 E 盘。
+  Docker Desktop 的磁盘目前还在 C 盘（`%LOCALAPPDATA%\Docker\wsl`），等你在 Docker Desktop 设置里搬到 E 盘；
+  搬之前别拉大镜像。
+- **Docker Hub 拉镜像偶尔超时**（本机经代理跨境）：`docker compose up` 报 `timeout awaiting response headers`
+  时，单独 `docker pull <镜像>` 重试，已下载的层不会重下。本机构建前端时加
+  `--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
+
+## 常用命令
+
+```
+cp .env.example .env                 # 第一次：复制后填好密码（.env 不提交）
+docker compose up -d                 # 启动全部服务
+cd backend && uv sync && uv run pytest -q
+cd backend && uv run ruff check . && uv run mypy
+cd frontend && npm install && npm run lint && npm run typecheck && npm test
+```
