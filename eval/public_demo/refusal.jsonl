@@ -1,0 +1,5 @@
+{"id": "rf-001", "question": "BM25 的打分公式里，参数 k1 一般取多少？", "lang": "zh", "type": "general_knowledge", "why_absent": "Adaptive-RAG 论文只说所有模型都用 BM25 检索，没有给出 BM25 的公式和参数；其他文档没有提到 BM25"}
+{"id": "rf-002", "question": "What is the AUC of the classifier in the iris confusion-matrix example on the slides?", "lang": "en", "type": "near_miss", "why_absent": "课件只讲了误分类率、准确率、混淆矩阵、代价矩阵、Brier 分数和对数损失，没有 ROC 和 AUC"}
+{"id": "rf-003", "question": "计算知识离心度的智能体用的是 DeepSeek 的哪个模型版本？", "lang": "zh", "type": "near_miss", "why_absent": "论文只说开发了基于 DeepSeek 的计算智能体，没有写模型版本"}
+{"id": "rf-004", "question": "Why does Adaptive-RAG use a dense retriever such as DPR instead of BM25?", "lang": "en", "type": "false_premise", "why_absent": "前提不对：论文第 6 页（4.4 节）说所有模型都用同一个检索器 BM25（基于词项的稀疏检索），没有用稠密检索器"}
+{"id": "rf-005", "question": "Docker Compose 怎么设置容器的重启策略？", "lang": "zh", "type": "unrelated", "why_absent": "四份文档都和 Docker 无关"}

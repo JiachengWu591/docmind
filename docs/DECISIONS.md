@@ -28,7 +28,7 @@
 
 ## 待定的决定
 
-- D-001 资料范围：**已定**（你 2026-12-10 确认，见下方 D-001）。公开演示集选哪几份文档，P1 再定
+- D-001 资料范围：**已定**（你 2026-12-10 确认，见下方 D-001）。公开演示集选哪几份文档：**已定**，见 D-010
 - D-002 依赖的许可证清单和代码许可证：**已定**，代码用 MIT（你 2026-12-10 定，见下方 D-002）
 - D-003 解析方案（OCR、版面、表格、图片）：**已定**（你 2026-12-10 按提议定，见下方 D-003）。只剩第 5 条
   图片描述用什么，P2 开始前定，定了另开一条
@@ -41,6 +41,8 @@
   （PROJECT_SPEC §6）
 - D-009 空间和成员的规则（个人空间和小组空间、一个人能属于几个空间、谁能删除小组里的资料）：P2 开始前定，
   因为 P2 要建这些数据模型
+- D-010 评测集的格式、切分和公开演示集：**已定**（你 2026-12-11 按提议定，见下方 D-010）。公开演示集的 21 道题
+  你已审阅（2026-12-11，没有删改）
 
 ---
 
@@ -109,6 +111,8 @@
 | P0 解析对比（只在 `experiments/p0_parsing/`） | 飞桨环境里间接带进来的 crc32c、cssutils、encutils、python-bidi | LGPL（v2+ 或 v3+） | 本机实验可用；如果后端选 PaddleOCR，要再看能不能去掉 |
 | P0 解析对比（只在 `experiments/p0_parsing/`） | nvidia-cudnn-cu12、nvidia-cublas-cu12（飞桨在 Windows 上用 GPU 必需） | NVIDIA 专有许可（允许再分发） | 只在本机实验用；服务器上用 CPU 时不涉及 |
 | P0 测速（只在 `experiments/p0_retrieval/`） | FlagEmbedding 带进来的 datasets、accelerate、peft、ir-datasets、sentencepiece、protobuf；以及 psutil | Apache-2.0、Apache-2.0、Apache-2.0、MIT、Apache-2.0、BSD-3；BSD-3 | 可用，已加入测速环境，不进后端 |
+| P1 评测集工具（`eval/`） | pypdfium2 5.15（数 PDF 页数；以后标注工具用它渲染页面） | BSD-3 / Apache-2.0；随包分发的 PDFium 及其依赖库（FreeType、libjpeg-turbo、libpng、zlib、ICU、lcms、OpenJPEG 等）都是宽松许可证，FreeType 是 FTL 和 GPLv2 二选一，按 FTL 用 | 可用，已加入 `eval/`（2026-12-11） |
+| P1 评测集工具（`eval/`，只在开发和 CI 里用） | pytest、ruff、mypy，以及间接带进来的 pluggy、iniconfig、pygments、colorama、packaging、pathspec、librt、ast-serialize、mypy-extensions、typing-extensions | MIT、MIT、MIT；MIT、MIT、BSD-2、BSD-3、Apache-2.0 或 BSD-2、MPL-2.0、MIT、MIT、MIT、PSF-2.0 | 可用，已加入（2026-12-11 按安装包的元数据查） |
 
 ---
 
@@ -166,3 +170,25 @@
   只作过渡。
 - 依据：docs/reports/P0.md §5（价格和备案时间的来源都在那里），§3.2、§4.2；PROJECT_SPEC §8
 - 状态：已验收（项目所有者，2026-12-10）。买哪家、什么时候买还没定
+
+## D-010  评测集的格式、切分和公开演示集（2026-12-11）
+
+- 决定：
+  1. **格式**按 `eval/FORMAT.md`：一个评测集一个目录，五个 JSONL 文件（文档登记、问答题、拒答题、OCR 标注、
+     表格标注）。文档登记 sha256，文件换了校验就报错。问答题的答案位置可以有几处：除"综合"题外，检索到
+     任何一处都算命中（PROJECT_SPEC §5 的 Recall@5 规则）。
+  2. **切分**：问答题和拒答题按种子 `20261210` 切成 dev 40% / test 60%。每题的位置由
+     `sha256("20261210:<编号>")` 决定，按（题型, 语言）分层。冻结后写锁文件 `eval/locks/*.json`
+     （只有编号、数量和哈希，没有题目原文），`eval/tests/test_frozen.py` 检查评测集和锁文件一致。
+  3. **不切分的**：OCR 和表格标注只用来测解析指标，不拿来调参；公开演示集只有约 20 题，只用来演示和复现，
+     不拿来调参。
+  4. **OCR 标注页**只用截图和拍屏照片（各 10 张），不用纸质扫描件（你 2026-12-11 说明，见 P1 报告 §5）。
+  5. **公开演示集**用 4 份公开许可的文档：I2ML 课件一份（CC BY 4.0）、Adaptive-RAG 论文（CC0，去掉了
+     第 15 页）、一篇中文论文（arXiv:2512.18979，CC BY 4.0），以及 Adaptive-RAG 表 7 的一张截图（CC0）。
+     你 2026-12-11 同意下载前三份，不用维基百科那份（CC BY-SA）。来源、许可证和改动见
+     `eval/public_demo/README.md`。
+- 理由：私有评测集不能提交，所以冻结靠提交只含编号和哈希的锁文件；切分只取决于种子和编号，换机器、
+  换 Python 版本都能复现。公开演示集的四份文档分别覆盖课件、英文表格、中文无框线表格和截图里的表格，
+  许可证都允许再分发和修改。
+- 依据：docs/reports/P1.md §1–§4
+- 状态：已验收（项目所有者，2026-12-11）。公开演示集的 21 道题已审阅（2026-12-11，没有删改），冻结不变

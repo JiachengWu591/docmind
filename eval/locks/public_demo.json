@@ -1,0 +1,68 @@
+{
+ "files": {
+  "docs.jsonl": {
+   "count": 4,
+   "ids": [
+    "d01",
+    "d02",
+    "d03",
+    "d04"
+   ],
+   "sha256": "12cb0ac38ab9e89025a7706503aef57a5323a3fee641c9f04bfe1746176a74a3"
+  },
+  "ocr.jsonl": {
+   "count": 1,
+   "ids": [
+    "ocr-001"
+   ],
+   "sha256": "fa6766f9795bef9cf868b8157b40e16606da27e7133f402422e5f526acb907dd"
+  },
+  "qa.jsonl": {
+   "count": 16,
+   "ids": [
+    "qa-001",
+    "qa-002",
+    "qa-003",
+    "qa-004",
+    "qa-005",
+    "qa-006",
+    "qa-007",
+    "qa-008",
+    "qa-009",
+    "qa-010",
+    "qa-011",
+    "qa-012",
+    "qa-013",
+    "qa-014",
+    "qa-015",
+    "qa-016"
+   ],
+   "sha256": "f13d29cbd39bd8a3e2d301559e46eda07283857816774317f87a65b70f8ea205"
+  },
+  "refusal.jsonl": {
+   "count": 5,
+   "ids": [
+    "rf-001",
+    "rf-002",
+    "rf-003",
+    "rf-004",
+    "rf-005"
+   ],
+   "sha256": "9a4b931ad932fe2be66e0091e53d998253d312fc32364b9d29aafe3e807f366b"
+  },
+  "tables.jsonl": {
+   "count": 4,
+   "ids": [
+    "tb-001",
+    "tb-002",
+    "tb-003",
+    "tb-004"
+   ],
+   "sha256": "92c955b953a39907f9175d4d47195d275a3fedc773a57a919414ad46baf49773"
+  }
+ },
+ "frozen_on": "2026-12-11",
+ "set": "public_demo",
+ "split": null,
+ "version": 1
+}

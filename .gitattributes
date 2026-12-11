@@ -1,0 +1,9 @@
+# Documents of the public demo set must reach every checkout byte for byte: their sha256 is
+# recorded in eval/public_demo/docs.jsonl and checked by eval/tests/test_frozen.py.
+*.pdf binary
+*.pptx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+# Evaluation records: LF everywhere (their lock hashes do not depend on it, but diffs stay clean).
+*.jsonl text eol=lf
