@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>docmind 评测集标注</title>
+<link rel="stylesheet" href="/static/annotate.css">
+<script src="/static/annotate.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>评测集标注</h1>
+  <span id="progress"></span>
+  <span class="quiet" id="root"></span>
+  <span class="quiet">本工具不调用检索和大模型，不联网，只读写本机的评测集目录</span>
+</header>
+<main>
+  <section id="viewer">
+    <div class="toolbar">
+      <select id="doc" title="文档"></select>
+      <button type="button" id="prev" title="上一页（←）">◀</button>
+      <input id="page" type="number" min="1" title="页码：PDF 的第几页，不是页面上印的页码">
+      <span id="pages"></span>
+      <button type="button" id="next" title="下一页（→）">▶</button>
+      <select id="zoom" title="缩放">
+        <option value="fit">适应宽度</option>
+        <option value="2">原尺寸</option>
+        <option value="3">放大</option>
+      </select>
+    </div>
+    <div id="pageview"><img id="pageimg" alt="文档页面"></div>
+  </section>
+
+  <section id="editor">
+    <nav id="tabs">
+      <button type="button" data-tab="qa">问答题</button>
+      <button type="button" data-tab="refusal">拒答题</button>
+      <button type="button" data-tab="ocr">OCR</button>
+      <button type="button" data-tab="tables">表格</button>
+      <button type="button" data-tab="search">搜索</button>
+      <button type="button" data-tab="docs">文档</button>
+      <button type="button" data-tab="check">检查</button>
+    </nav>
+
+    <div class="tab" id="tab-qa">
+      <div class="listbar">
+        <input id="qa-filter" placeholder="筛选：编号或问题里的字">
+        <button type="button" id="qa-new">新题</button>
+      </div>
+      <div class="list" id="qa-list"></div>
+      <form id="qa-form" autocomplete="off">
+        <div class="line"><span>编号</span><b id="qa-id"></b></div>
+        <label for="qa-question">问题</label>
+        <textarea id="qa-question" rows="3"></textarea>
+        <div class="line">
+          <label>提问语言 <select id="qa-lang"></select></label>
+          <label>题型 <select id="qa-type"></select></label>
+        </div>
+        <p class="hint" id="qa-type-hint"></p>
+        <label for="qa-points">答案要点：一行一条，尽量照抄原文的关键词、数字和单位</label>
+        <textarea id="qa-points" rows="3"></textarea>
+        <div class="line">
+          <span>答案位置</span>
+          <button type="button" id="qa-add-ev">加上左边这一页</button>
+          <span class="hint">除综合题外，每一处都要单独包含完整答案；有几处就加几处</span>
+        </div>
+        <div id="qa-evidence"></div>
+        <details>
+          <summary>来源和备注</summary>
+          <label>source（默认 self：自己写的）<input id="qa-source"></label>
+          <label>source_license <input id="qa-source_license"></label>
+          <label>source_ref <input id="qa-source_ref"></label>
+          <label>note <input id="qa-note"></label>
+        </details>
+        <div class="actions">
+          <button type="submit">保存（Ctrl+S）</button>
+          <button type="button" class="danger" id="qa-delete">删除</button>
+        </div>
+        <ul class="problems" id="qa-problems"></ul>
+      </form>
+    </div>
+
+    <div class="tab" id="tab-refusal">
+      <div class="listbar">
+        <input id="rf-filter" placeholder="筛选：编号或问题里的字">
+        <button type="button" id="rf-new">新题</button>
+      </div>
+      <div class="list" id="rf-list"></div>
+      <form id="rf-form" autocomplete="off">
+        <div class="line"><span>编号</span><b id="rf-id"></b></div>
+        <label for="rf-question">问题</label>
+        <textarea id="rf-question" rows="3"></textarea>
+        <div class="line">
+          <label>提问语言 <select id="rf-lang"></select></label>
+          <label>类型 <select id="rf-type"></select></label>
+          <button type="button" id="rf-search">在全部文档里搜关键词</button>
+        </div>
+        <p class="hint" id="rf-type-hint"></p>
+        <label for="rf-why">为什么资料里没有（why_absent）</label>
+        <textarea id="rf-why" rows="2"></textarea>
+        <details>
+          <summary>来源和备注</summary>
+          <label>source（默认 self：自己写的）<input id="rf-source"></label>
+          <label>source_license <input id="rf-source_license"></label>
+          <label>source_ref <input id="rf-source_ref"></label>
+          <label>note <input id="rf-note"></label>
+        </details>
+        <div class="actions">
+          <button type="submit">保存（Ctrl+S）</button>
+          <button type="button" class="danger" id="rf-delete">删除</button>
+        </div>
+        <ul class="problems" id="rf-problems"></ul>
+      </form>
+    </div>
+
+    <div class="tab" id="tab-ocr">
+      <p class="hint">点一张图开始。先载入 Docling 预填，再对着左边的原图逐行改。</p>
+      <div class="list" id="ocr-list"></div>
+      <form id="ocr-form" autocomplete="off">
+        <div class="line">
+          <span>编号</span><b id="ocr-id"></b>
+          <span>文档</span><b id="ocr-doc"></b>
+          <span>第</span><b id="ocr-page"></b><span>页</span>
+        </div>
+        <div class="line">
+          <button type="button" id="ocr-prefill">载入 Docling 预填</button>
+          <span class="hint" id="ocr-source"></span>
+          <span class="hint" id="ocr-count"></span>
+        </div>
+        <textarea id="ocr-text" rows="22" class="mono" spellcheck="false"></textarea>
+        <p class="hint">只抄内容区的字；阅读器和系统界面的字、示意图里的字不抄；单独成行的公式写 [公式]；
+          表格一行一行从左到右读；错字照抄（eval/FORMAT.md §5）。</p>
+        <label>note <input id="ocr-note"></label>
+        <div class="actions">
+          <button type="submit">保存（Ctrl+S）</button>
+          <button type="button" class="danger" id="ocr-delete">删除</button>
+        </div>
+        <ul class="problems" id="ocr-problems"></ul>
+      </form>
+    </div>
+
+    <div class="tab" id="tab-tables">
+      <div class="listbar">
+        <button type="button" id="tb-new">新表格（左边这一页）</button>
+        <span class="hint" id="tb-page-tables"></span>
+      </div>
+      <div class="list" id="tb-list"></div>
+      <form id="tb-form" autocomplete="off">
+        <div class="line">
+          <span>编号</span><b id="tb-id"></b>
+          <span>文档</span><b id="tb-doc"></b>
+          <label>页 <input id="tb-pages" class="short" title="跨页的表写连续的几页，例如 5,6"></label>
+        </div>
+        <label>表题 caption（不算进格子）<input id="tb-caption"></label>
+        <div class="line">
+          <label>表头行数 <input id="tb-header-rows" type="number" min="0" class="short"></label>
+          <label>行标题列数 <input id="tb-header-cols" type="number" min="0" class="short"></label>
+        </div>
+        <div class="line">
+          <select id="tb-prefill-pick" title="Docling 在左边这一页找到的表"></select>
+          <button type="button" id="tb-load">载入预填</button>
+          <button type="button" id="tb-append">接在下面（跨页的表）</button>
+        </div>
+        <div class="line">
+          <button type="button" data-op="row-below">下面插入行</button>
+          <button type="button" data-op="row-delete">删除这一行</button>
+          <button type="button" data-op="col-right">右边插入列</button>
+          <button type="button" data-op="col-delete">删除这一列</button>
+          <button type="button" data-op="merge-left" title="这一格和左边是同一格">并入左边 &lt;</button>
+          <button type="button" data-op="merge-up" title="这一格和上面是同一格">并入上面 ^</button>
+        </div>
+        <div id="tb-grid"></div>
+        <p class="hint">合并的格子只在左上角写一次，其余位置写 &lt;（和左边同一格）或 ^（和上面同一格）；
+          只有文字明显跨了几格才合并，空格子不合并（eval/FORMAT.md §6）。</p>
+        <div id="tb-preview"></div>
+        <label>note <input id="tb-note"></label>
+        <div class="actions">
+          <button type="submit">保存（Ctrl+S）</button>
+          <button type="button" class="danger" id="tb-delete">删除</button>
+        </div>
+        <ul class="problems" id="tb-problems"></ul>
+      </form>
+    </div>
+
+    <div class="tab" id="tab-search">
+      <form id="search-form" class="line" autocomplete="off">
+        <input id="search-query" placeholder="关键词或短语">
+        <button type="submit">搜索</button>
+      </form>
+      <p class="hint">在全部文档里找这串字：PDF 读文字层，截图和照片读 Docling 预填的文字（可能有识别错误）。
+        不分大小写，全角半角一样，换行当作空格。用来找答案的全部出处、确认拒答题的关键词哪里都没有。中英文都要搜。</p>
+      <div id="search-results"></div>
+    </div>
+
+    <div class="tab" id="tab-docs">
+      <div id="docs-table"></div>
+      <h3>docs/ 里还没登记的文件</h3>
+      <div id="docs-new"></div>
+      <p class="hint">新登记的图要先跑一次 Docling 预填，OCR 和搜索才有文字（在仓库根目录运行）：<br>
+        <code>uv run --project experiments/p0_parsing/docling python eval/tools/docling_prefill.py data/eval_private</code></p>
+    </div>
+
+    <div class="tab" id="tab-check">
+      <button type="button" id="check-run">全部检查（包括文件的 sha256 和页数）</button>
+      <div id="check-out"></div>
+    </div>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+</body>
+</html>

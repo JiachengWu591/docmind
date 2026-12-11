@@ -1,0 +1,871 @@
+"use strict";
+// The annotation page. Talks only to the local server that served it (see evalset/annotate.py).
+// All text from the set is put into the page with textContent, never parsed as HTML.
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = String(value);
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : String(value));
+  }
+  for (const child of children) if (child !== null && child !== undefined) node.append(child);
+  return node;
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(path, options);
+  let data = {};
+  try { data = await response.json(); } catch { /* not JSON */ }
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+let toastTimer;
+function toast(message, error = false) {
+  const box = $("toast");
+  box.textContent = message;
+  box.className = "show" + (error ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.className = ""; }, error ? 6000 : 2500);
+}
+const fail = (error) => toast(error && error.message ? error.message : String(error), true);
+const toInt = (value, fallback) => {
+  const n = parseInt(String(value).trim(), 10);
+  return Number.isInteger(n) ? n : fallback;
+};
+const CJK = /[㐀-鿿豈-﫿]/;
+
+// ---- state ----------------------------------------------------------------------------------
+
+let S = null; // /api/state
+const docById = () => Object.fromEntries(S.docs.map((d) => [d.id, d]));
+const KIND_SHORT = {text_pdf: "文字版 PDF", slides: "课件", scan_pdf: "扫描版 PDF", photo: "照片", screenshot: "截图"};
+const kindShort = (kind) => KIND_SHORT[kind] || kind;
+
+const FILES = {qa: "qa.jsonl", rf: "refusal.jsonl", ocr: "ocr.jsonl", tb: "tables.jsonl"};
+const R = {qa: [], rf: [], ocr: [], tb: []}; // records, in file order
+const P = {qa: {}, rf: {}, ocr: {}, tb: {}}; // problems by record id
+const current = {qa: null, rf: null, ocr: null, tb: null}; // record being edited; null = new
+const dirty = {qa: false, rf: false, ocr: false, tb: false};
+
+async function loadState() {
+  S = await api("/api/state");
+  $("root").textContent = S.root;
+  renderProgress();
+  fillDocSelect();
+}
+
+async function refreshProgress() {
+  S = await api("/api/state");
+  renderProgress();
+}
+
+function renderProgress() {
+  const names = [["qa.jsonl", "问答"], ["refusal.jsonl", "拒答"], ["ocr.jsonl", "OCR"], ["tables.jsonl", "表格"]];
+  const parts = names.map(([file, label]) => `${label} ${S.counts[file] || 0}/${S.targets[file]}`);
+  $("progress").textContent = `${parts.join(" · ")} · ${S.errors} 个错误 · ${S.warnings} 个提醒`;
+  $("progress").className = S.errors ? "err" : "";
+}
+
+async function loadRecords(key) {
+  const data = await api(`/api/records?file=${FILES[key]}`);
+  R[key] = data.records;
+  P[key] = data.problems;
+  LISTS[key]();
+}
+
+function leave(key) {
+  return !dirty[key] || confirm("这一条有改动还没保存。放弃这些改动吗？");
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (Object.values(dirty).some(Boolean)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
+function showProblems(listId, problems) {
+  $(listId).replaceChildren(...(problems || []).map((p) =>
+    el("li", {class: p.includes("提醒：") ? "warning" : "", text: p})));
+}
+
+function fillSelect(select, options, short = false) {
+  select.replaceChildren(...Object.entries(options).map(([value, label]) =>
+    el("option", {value, text: `${value}：${short ? label.split("：")[0] : label}`})));
+}
+
+function setOptional(record, key, value) {
+  const text = (value || "").trim();
+  if (text) record[key] = text; else delete record[key];
+}
+
+// ---- page viewer ----------------------------------------------------------------------------
+
+const view = {doc: null, page: 1, zoom: "fit"};
+const pageListeners = [];
+
+function fillDocSelect() {
+  const select = $("doc");
+  const keep = view.doc;
+  const groups = {};
+  for (const d of S.docs) (groups[d.kind] ||= []).push(d);
+  select.replaceChildren(...Object.entries(groups).map(([kind, docs]) =>
+    el("optgroup", {label: kindShort(kind)}, ...docs.map((d) =>
+      el("option", {value: d.id, text: `${d.id}  ${d.title || d.file}`})))));
+  if (keep && docById()[keep]) select.value = keep;
+  else if (S.docs.length) showPage(S.docs[0].id, 1);
+}
+
+function showPage(docId, page, force = false) {
+  const doc = docById()[docId];
+  if (!doc) { toast(`没有登记文档 ${docId}`, true); return; }
+  page = Math.min(Math.max(1, toInt(page, 1)), doc.pages);
+  const changed = view.doc !== docId || view.page !== page;
+  view.doc = docId;
+  view.page = page;
+  $("doc").value = docId;
+  $("page").value = page;
+  $("page").max = doc.pages;
+  $("pages").textContent = `/ ${doc.pages}`;
+  const scale = view.zoom === "3" ? 3 : 2;
+  const img = $("pageimg");
+  img.className = view.zoom === "fit" ? "fit" : "";
+  if (changed || force) {
+    img.src = `/api/page?doc=${encodeURIComponent(docId)}&page=${page}&scale=${scale}`;
+    $("pageview").scrollTop = 0;
+  }
+  if (changed) for (const listener of pageListeners) listener();
+}
+
+$("doc").addEventListener("change", () => showPage($("doc").value, 1));
+$("page").addEventListener("change", () => showPage(view.doc, $("page").value));
+$("prev").addEventListener("click", () => showPage(view.doc, view.page - 1));
+$("next").addEventListener("click", () => showPage(view.doc, view.page + 1));
+$("zoom").addEventListener("change", () => { view.zoom = $("zoom").value; showPage(view.doc, view.page, true); });
+
+const FORMS = {qa: "qa-form", refusal: "rf-form", ocr: "ocr-form", tables: "tb-form"};
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    const form = FORMS[activeTab];
+    if (form) $(form).requestSubmit();
+    return;
+  }
+  const target = event.target;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+  if (event.key === "ArrowLeft" || event.key === "PageUp") showPage(view.doc, view.page - 1);
+  if (event.key === "ArrowRight" || event.key === "PageDown") showPage(view.doc, view.page + 1);
+});
+
+// ---- tabs -----------------------------------------------------------------------------------
+
+let activeTab = "qa";
+function openTab(name) {
+  activeTab = name;
+  for (const button of document.querySelectorAll("#tabs button")) {
+    button.classList.toggle("active", button.dataset.tab === name);
+  }
+  for (const tab of document.querySelectorAll(".tab")) {
+    tab.classList.toggle("active", tab.id === `tab-${name}`);
+  }
+  if (name === "docs") renderDocs();
+  if (name === "tables") refreshPagePrefill().catch(fail);
+  if (name === "ocr") renderOcrList();
+}
+for (const button of document.querySelectorAll("#tabs button")) {
+  button.addEventListener("click", () => openTab(button.dataset.tab));
+}
+
+function listItem(key, record, ...parts) {
+  const problems = P[key][record.id];
+  const isCurrent = current[key] && current[key].id === record.id;
+  return el("div", {
+    class: "item" + (isCurrent ? " current" : ""),
+    title: problems ? problems.join("\n") : null,
+    onclick: () => { if (leave(key)) EDIT[key](record); },
+  },
+  problems ? el("span", {class: "bad", text: "⚠"}) : null,
+  el("span", {class: "rid", text: record.id}),
+  ...parts);
+}
+
+// ---- questions: qa and refusal ----------------------------------------------------------------
+
+const langTouched = {qa: false, rf: false};
+for (const key of ["qa", "rf"]) {
+  $(`${key}-question`).addEventListener("input", () => {
+    if (!langTouched[key]) $(`${key}-lang`).value = CJK.test($(`${key}-question`).value) ? "zh" : "en";
+  });
+  $(`${key}-lang`).addEventListener("change", () => { langTouched[key] = true; });
+  $(`${key}-form`).addEventListener("input", () => { dirty[key] = true; });
+  $(`${key}-filter`).addEventListener("input", () => LISTS[key]());
+  $(`${key}-new`).addEventListener("click", () => { if (leave(key)) EDIT[key](null); });
+  $(`${key}-delete`).addEventListener("click", () => deleteRecord(key).catch(fail));
+}
+
+function questionList(key, tags) {
+  const needle = $(`${key}-filter`).value.trim().toLowerCase();
+  const records = R[key].filter((r) => !needle || String(r.id).includes(needle)
+    || String(r.question || "").toLowerCase().includes(needle));
+  const items = records.map((r) => listItem(key, r,
+    ...tags(r).map((t) => el("span", {class: "tag", text: t})), String(r.question || "")));
+  $(`${key}-list`).replaceChildren(...items);
+  if (!R[key].length) $(`${key}-list`).append(el("div", {class: "hint", text: "还没有题"}));
+}
+
+function fillQuestion(key, record) {
+  current[key] = record;
+  $(`${key}-id`).textContent = record ? record.id : "新题（保存时分配编号）";
+  $(`${key}-question`).value = record ? record.question || "" : "";
+  $(`${key}-lang`).value = record ? record.lang || "zh" : "zh";
+  langTouched[key] = Boolean(record);
+  for (const field of ["source", "source_license", "source_ref", "note"]) {
+    $(`${key}-${field}`).value = record ? record[field] || "" : "";
+  }
+  showProblems(`${key}-problems`, record ? P[key][record.id] : null);
+}
+
+function buildQuestion(key) {
+  const record = current[key] ? {...current[key]} : {};
+  record.question = $(`${key}-question`).value.trim();
+  record.lang = $(`${key}-lang`).value;
+  record.type = $(`${key}-type`).value;
+  for (const field of ["source", "source_license", "source_ref"]) {
+    setOptional(record, field, $(`${key}-${field}`).value);
+  }
+  const note = $(`${key}-note`).value;
+  if (note) record.note = note; else delete record.note;
+  return record;
+}
+
+// qa
+let evidence = [];
+
+function renderQaList() {
+  questionList("qa", (r) => [r.type || "?", r.lang || "?", `${(r.evidence || []).length} 处`]);
+}
+
+function editQa(record, {jump = true} = {}) {
+  fillQuestion("qa", record);
+  $("qa-type").value = record ? record.type || "fact" : "fact";
+  $("qa-points").value = record ? (record.answer_points || []).join("\n") : "";
+  evidence = record ? (record.evidence || []).map((e) => ({...e})) : [];
+  renderEvidence();
+  typeHint();
+  dirty.qa = false;
+  renderQaList();
+  if (record && jump && evidence.length) showPage(evidence[0].doc, evidence[0].page);
+}
+
+function typeHint() {
+  $("qa-type-hint").textContent = S.labels.qa_types[$("qa-type").value] || "";
+  $("rf-type-hint").textContent = S.labels.refusal_types[$("rf-type").value] || "";
+}
+$("qa-type").addEventListener("change", typeHint);
+$("rf-type").addEventListener("change", typeHint);
+
+function renderEvidence() {
+  const rows = evidence.map((ev, index) => {
+    const doc = el("select", {onchange: (e) => { ev.doc = e.target.value; dirty.qa = true; }},
+      ...S.docs.map((d) => el("option", {value: d.id, text: d.id})));
+    doc.value = ev.doc;
+    const page = el("input", {type: "number", min: 1, class: "short", value: ev.page,
+      oninput: (e) => { ev.page = toInt(e.target.value, ev.page); dirty.qa = true; }});
+    const where = el("input", {class: "where", value: ev.where || "",
+      placeholder: "where（可选）：例如 表 3 第 2 行、右下角的图",
+      oninput: (e) => { ev.where = e.target.value; dirty.qa = true; }});
+    return el("div", {class: "ev"},
+      el("span", {text: `${index + 1}.`}), doc, el("span", {text: "第"}), page, el("span", {text: "页"}),
+      where,
+      el("button", {type: "button", text: "看", onclick: () => showPage(ev.doc, ev.page)}),
+      el("button", {type: "button", text: "删", onclick: () => {
+        evidence.splice(index, 1);
+        dirty.qa = true;
+        renderEvidence();
+      }}));
+  });
+  $("qa-evidence").replaceChildren(...rows);
+  if (!evidence.length) {
+    $("qa-evidence").append(el("p", {class: "hint", text: "还没有。翻到答案所在的页，点「加上左边这一页」。"}));
+  }
+}
+
+$("qa-add-ev").addEventListener("click", () => {
+  if (!view.doc) return;
+  if (evidence.some((e) => e.doc === view.doc && e.page === view.page)) {
+    toast("这一页已经在答案位置里了", true);
+    return;
+  }
+  evidence.push({doc: view.doc, page: view.page});
+  dirty.qa = true;
+  renderEvidence();
+});
+
+function buildQa() {
+  const record = buildQuestion("qa");
+  record.answer_points = $("qa-points").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  record.evidence = evidence.map((e) => {
+    const item = {doc: e.doc, page: e.page};
+    if (e.where && e.where.trim()) item.where = e.where.trim();
+    return item;
+  });
+  return record;
+}
+
+// refusal
+function renderRfList() {
+  questionList("rf", (r) => [r.type || "?", r.lang || "?"]);
+}
+
+function editRf(record) {
+  fillQuestion("rf", record);
+  $("rf-type").value = record ? record.type || "near_miss" : "near_miss";
+  $("rf-why").value = record ? record.why_absent || "" : "";
+  typeHint();
+  dirty.rf = false;
+  renderRfList();
+}
+
+function buildRf() {
+  const record = buildQuestion("rf");
+  record.why_absent = $("rf-why").value.trim();
+  return record;
+}
+
+$("rf-search").addEventListener("click", () => {
+  openTab("search");
+  $("search-query").focus();
+});
+
+// ---- OCR --------------------------------------------------------------------------------------
+
+let ocrTarget = null; // {doc, page}
+let ocrSource = null; // prefilled_from
+
+function ocrDocs() {
+  return S.docs.filter((d) => S.labels.ocr_kinds.includes(d.kind));
+}
+
+function renderOcrList() {
+  const byPage = new Map(R.ocr.map((r) => [`${r.doc}#${r.page}`, r]));
+  const items = [];
+  for (const d of ocrDocs()) {
+    for (let page = 1; page <= d.pages; page++) {
+      const record = byPage.get(`${d.id}#${page}`);
+      const isCurrent = ocrTarget && ocrTarget.doc === d.id && ocrTarget.page === page;
+      items.push(el("div", {
+        class: "item" + (isCurrent ? " current" : ""),
+        title: record && P.ocr[record.id] ? P.ocr[record.id].join("\n") : null,
+        onclick: () => { if (leave("ocr")) openOcr(d.id, page); },
+      },
+      record && P.ocr[record.id] ? el("span", {class: "bad", text: "⚠"}) : null,
+      el("span", {class: "rid", text: record ? record.id : "未标"}),
+      el("span", {class: "tag", text: `${d.id} ${kindShort(d.kind)}${d.pages > 1 ? ` 第 ${page} 页` : ""}`}),
+      d.title || d.file));
+    }
+  }
+  const ocrIds = new Set(ocrDocs().map((d) => d.id));
+  for (const r of R.ocr) {
+    if (!ocrIds.has(r.doc)) items.push(listItem("ocr", r, el("span", {class: "tag", text: `${r.doc} 第 ${r.page} 页`})));
+  }
+  $("ocr-list").replaceChildren(...items);
+  const done = R.ocr.length;
+  $("ocr-list").prepend(el("div", {class: "hint", text: `已标 ${done} 页，目标 20 页（10 张截图、10 张拍屏）`}));
+}
+
+function openOcr(docId, page) {
+  const record = R.ocr.find((r) => r.doc === docId && r.page === page) || null;
+  current.ocr = record;
+  ocrTarget = {doc: docId, page};
+  $("ocr-id").textContent = record ? record.id : "新（保存时分配）";
+  $("ocr-doc").textContent = docId;
+  $("ocr-page").textContent = page;
+  $("ocr-text").value = record ? record.text || "" : "";
+  $("ocr-note").value = record ? record.note || "" : "";
+  ocrSource = record ? record.prefilled_from || null : null;
+  $("ocr-source").textContent = ocrSource ? `预填来自 ${ocrSource}` : "";
+  countOcr();
+  showProblems("ocr-problems", record ? P.ocr[record.id] : null);
+  dirty.ocr = false;
+  renderOcrList();
+  showPage(docId, page);
+}
+
+function clearOcr() {
+  current.ocr = null;
+  ocrTarget = null;
+  ocrSource = null;
+  for (const id of ["ocr-id", "ocr-doc", "ocr-page", "ocr-source"]) $(id).textContent = "";
+  $("ocr-text").value = "";
+  $("ocr-note").value = "";
+  countOcr();
+  showProblems("ocr-problems", null);
+  dirty.ocr = false;
+  renderOcrList();
+}
+
+function countOcr() {
+  const chars = $("ocr-text").value.replace(/\s/g, "").length;
+  $("ocr-count").textContent = `${chars} 个字符（不算空白）`;
+}
+$("ocr-text").addEventListener("input", countOcr);
+$("ocr-form").addEventListener("input", () => { dirty.ocr = true; });
+$("ocr-delete").addEventListener("click", () => deleteRecord("ocr").catch(fail));
+
+$("ocr-prefill").addEventListener("click", async () => {
+  if (!ocrTarget) { toast("先在上面点一张图", true); return; }
+  try {
+    const data = await api(`/api/prefill?doc=${encodeURIComponent(ocrTarget.doc)}&page=${ocrTarget.page}`);
+    if (data.text === null || data.text === undefined) {
+      toast("这张图还没有 Docling 预填，先运行 eval/tools/docling_prefill.py（命令在「文档」页）", true);
+      return;
+    }
+    if ($("ocr-text").value.trim() && !confirm("用预填结果替换现在的文字吗？")) return;
+    $("ocr-text").value = data.text;
+    ocrSource = data.tool;
+    $("ocr-source").textContent = `预填来自 ${ocrSource}`;
+    dirty.ocr = true;
+    countOcr();
+  } catch (error) { fail(error); }
+});
+
+function buildOcr() {
+  if (!ocrTarget) throw new Error("先在上面点一张图");
+  const record = current.ocr ? {...current.ocr} : {};
+  record.doc = ocrTarget.doc;
+  record.page = ocrTarget.page;
+  record.text = $("ocr-text").value.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+  if (ocrSource) record.prefilled_from = ocrSource; else delete record.prefilled_from;
+  const note = $("ocr-note").value;
+  if (note) record.note = note; else delete record.note;
+  return record;
+}
+
+// ---- tables -----------------------------------------------------------------------------------
+
+const tb = {doc: null, rows: [["", ""], ["", ""]], focus: [0, 0], source: null};
+let pageTables = [];
+let pageTool = null;
+
+function parsePages(text) {
+  return String(text).split(/[,，\s]+/).filter(Boolean).map(Number).filter(Number.isInteger);
+}
+
+function renderTbList() {
+  const items = R.tb.map((r) => listItem("tb", r,
+    el("span", {class: "tag", text: `${r.doc} 第 ${(r.pages || []).join(",")} 页`}),
+    el("span", {class: "tag", text: `${(r.rows || []).length} 行`}),
+    r.caption || ""));
+  $("tb-list").replaceChildren(...items);
+  if (!R.tb.length) $("tb-list").append(el("div", {class: "hint", text: "还没有表格"}));
+}
+
+function editTb(record, {jump = true} = {}) {
+  current.tb = record;
+  if (record) {
+    tb.doc = record.doc;
+    tb.rows = (record.rows || [[""]]).map((row) => [...row]);
+    tb.source = record.prefilled_from || null;
+    $("tb-pages").value = (record.pages || []).join(",");
+    $("tb-caption").value = record.caption || "";
+    $("tb-header-rows").value = record.header_rows ?? 0;
+    $("tb-header-cols").value = record.header_cols ?? "";
+    $("tb-note").value = record.note || "";
+  } else {
+    tb.doc = view.doc;
+    tb.rows = [["", ""], ["", ""]];
+    tb.source = null;
+    $("tb-pages").value = view.page;
+    $("tb-caption").value = "";
+    $("tb-header-rows").value = 1;
+    $("tb-header-cols").value = "";
+    $("tb-note").value = "";
+  }
+  tb.focus = [0, 0];
+  $("tb-id").textContent = record ? record.id : "新（保存时分配）";
+  $("tb-doc").textContent = tb.doc || "";
+  renderGrid();
+  preview();
+  showProblems("tb-problems", record ? P.tb[record.id] : null);
+  dirty.tb = false;
+  renderTbList();
+  if (record && jump && record.pages && record.pages.length) showPage(record.doc, record.pages[0]);
+}
+
+function headSizes() {
+  return [toInt($("tb-header-rows").value, 0), toInt($("tb-header-cols").value, 0)];
+}
+
+function cellClass(value, r, c) {
+  const [headRows, headCols] = headSizes();
+  const classes = [];
+  if (value === "<" || value === "^") classes.push("marker");
+  if (r < headRows || c < headCols) classes.push("head");
+  if (r === tb.focus[0] && c === tb.focus[1]) classes.push("focus");
+  return classes.join(" ");
+}
+
+function renderGrid() {
+  const width = Math.max(...tb.rows.map((row) => row.length));
+  const table = el("table", {},
+    el("tr", {}, el("th"), ...Array.from({length: width}, (_, c) => el("th", {text: c + 1}))));
+  tb.rows.forEach((row, r) => {
+    const tr = el("tr", {}, el("th", {text: r + 1}));
+    row.forEach((value, c) => {
+      const td = el("td", {class: cellClass(value, r, c)});
+      const input = el("input", {value});
+      input.addEventListener("input", () => {
+        tb.rows[r][c] = input.value;
+        dirty.tb = true;
+        td.className = cellClass(input.value, r, c);
+        schedulePreview();
+      });
+      input.addEventListener("focus", () => {
+        tb.focus = [r, c];
+        for (const cell of $("tb-grid").querySelectorAll("td.focus")) cell.classList.remove("focus");
+        td.classList.add("focus");
+      });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          focusCell(Math.min(r + 1, tb.rows.length - 1), c);
+        }
+      });
+      td.append(input);
+      tr.append(td);
+    });
+    table.append(tr);
+  });
+  $("tb-grid").replaceChildren(table);
+}
+
+function focusCell(r, c) {
+  const row = $("tb-grid").querySelectorAll("tr")[r + 1];
+  const input = row ? row.querySelectorAll("input")[c] : null;
+  if (input) input.focus();
+}
+
+function gridOp(op) {
+  const [r, c] = tb.focus;
+  const width = tb.rows[0] ? tb.rows[0].length : 0;
+  if (op === "row-below") {
+    tb.rows.splice(r + 1, 0, Array(width).fill(""));
+    tb.focus = [r + 1, c];
+  } else if (op === "row-delete" && tb.rows.length > 1) {
+    tb.rows.splice(r, 1);
+    tb.focus = [Math.min(r, tb.rows.length - 1), c];
+  } else if (op === "col-right") {
+    for (const row of tb.rows) row.splice(c + 1, 0, "");
+    tb.focus = [r, c + 1];
+  } else if (op === "col-delete" && width > 1) {
+    for (const row of tb.rows) row.splice(c, 1);
+    tb.focus = [r, Math.min(c, width - 2)];
+  } else if (op === "merge-left") {
+    tb.rows[r][c] = "<";
+  } else if (op === "merge-up") {
+    tb.rows[r][c] = "^";
+  }
+  dirty.tb = true;
+  renderGrid();
+  preview();
+  focusCell(...tb.focus);
+}
+for (const button of document.querySelectorAll("#tb-form button[data-op]")) {
+  // mousedown would move the focus away from the cell; the op uses the last focused cell
+  button.addEventListener("click", () => gridOp(button.dataset.op));
+}
+for (const id of ["tb-header-rows", "tb-header-cols"]) {
+  $(id).addEventListener("input", () => { renderGrid(); schedulePreview(); });
+}
+$("tb-form").addEventListener("input", () => { dirty.tb = true; });
+$("tb-new").addEventListener("click", () => { if (leave("tb")) editTb(null); });
+$("tb-delete").addEventListener("click", () => deleteRecord("tb").catch(fail));
+
+let previewTimer;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(preview, 300);
+}
+
+async function preview() {
+  const [headRows, headCols] = headSizes();
+  let data;
+  try {
+    data = await api("/api/table", {rows: tb.rows});
+  } catch (error) { fail(error); return; }
+  const box = $("tb-preview");
+  if (data.problems.length) {
+    box.replaceChildren(el("ul", {class: "problems"}, ...data.problems.map((p) => el("li", {text: p}))));
+    return;
+  }
+  const rows = tb.rows.map(() => el("tr"));
+  for (const cell of data.cells) {
+    const node = el(cell.row < headRows || cell.col < headCols ? "th" : "td", {text: cell.text});
+    if (cell.rowspan > 1) node.rowSpan = cell.rowspan;
+    if (cell.colspan > 1) node.colSpan = cell.colspan;
+    rows[cell.row].append(node);
+  }
+  box.replaceChildren(el("p", {class: "hint", text: "预览：按合并标记还原出的表格，和左边的原表对一下"}),
+    el("table", {}, ...rows));
+}
+
+async function refreshPagePrefill() {
+  if (!view.doc) return;
+  const data = await api(`/api/prefill?doc=${encodeURIComponent(view.doc)}&page=${view.page}`);
+  pageTables = data.tables;
+  pageTool = data.tool;
+  const pick = $("tb-prefill-pick");
+  pick.replaceChildren(...pageTables.map((t, i) => el("option", {value: i,
+    text: `Docling 表 ${i + 1}：${t.rows.length} 行 × ${t.rows[0] ? t.rows[0].length : 0} 列 ${t.caption}`})));
+  if (!pageTables.length) {
+    pick.append(el("option", {value: "", text: pageTool ? "Docling 在这一页没找到表" : "这份文档还没有 Docling 预填"}));
+  }
+  $("tb-page-tables").textContent = `左边这一页：Docling 找到 ${pageTables.length} 张表`;
+}
+pageListeners.push(() => { if (activeTab === "tables") refreshPagePrefill().catch(fail); });
+
+function pickedTable() {
+  const table = pageTables[toInt($("tb-prefill-pick").value, -1)];
+  if (!table) toast("左边这一页没有可以载入的表", true);
+  return table;
+}
+
+$("tb-load").addEventListener("click", () => {
+  const table = pickedTable();
+  if (!table) return;
+  if (current.tb && current.tb.doc !== view.doc) {
+    toast("左边显示的不是这张表所在的文档；要新建表格请点「新表格」", true);
+    return;
+  }
+  if ((dirty.tb || current.tb) && !confirm("用预填的表替换现在的格子吗？")) return;
+  tb.rows = table.rows.map((row) => [...row]);
+  $("tb-header-rows").value = table.header_rows;
+  $("tb-header-cols").value = table.header_cols || "";
+  if (!$("tb-caption").value) $("tb-caption").value = table.caption;
+  tb.source = pageTool;
+  if (!current.tb) {
+    tb.doc = view.doc;
+    $("tb-doc").textContent = tb.doc;
+    $("tb-pages").value = view.page;
+  }
+  dirty.tb = true;
+  renderGrid();
+  preview();
+});
+
+$("tb-append").addEventListener("click", () => {
+  const table = pickedTable();
+  if (!table) return;
+  if (tb.doc !== view.doc) { toast("跨页的表要在同一份文档里", true); return; }
+  let rows = table.rows;
+  if (table.header_rows && confirm(`预填的表有 ${table.header_rows} 行表头。跨页时一般是重复的表头，去掉吗？`)) {
+    rows = rows.slice(table.header_rows);
+  }
+  const width = Math.max(tb.rows[0].length, rows.length ? rows[0].length : 0);
+  const pad = (row) => [...row, ...Array(width - row.length).fill("")];
+  if (rows.length && rows[0].length !== tb.rows[0].length) toast("两页的列数不一样，已经补了空格子，请检查", true);
+  tb.rows = [...tb.rows.map(pad), ...rows.map(pad)];
+  const pages = parsePages($("tb-pages").value);
+  if (!pages.includes(view.page)) pages.push(view.page);
+  $("tb-pages").value = pages.sort((a, b) => a - b).join(",");
+  tb.source = tb.source || pageTool;
+  dirty.tb = true;
+  renderGrid();
+  preview();
+});
+
+function buildTb() {
+  if (!tb.doc) throw new Error("先在左边选文档");
+  const record = current.tb ? {...current.tb} : {};
+  record.doc = tb.doc;
+  record.pages = parsePages($("tb-pages").value);
+  setOptional(record, "caption", $("tb-caption").value);
+  record.header_rows = toInt($("tb-header-rows").value, 0);
+  const headCols = $("tb-header-cols").value.trim();
+  if (headCols === "") delete record.header_cols; else record.header_cols = toInt(headCols, 0);
+  record.rows = tb.rows.map((row) => row.map((value) => value.replace(/\s+/g, " ").trim()));
+  if (tb.source) record.prefilled_from = tb.source; else delete record.prefilled_from;
+  const note = $("tb-note").value;
+  if (note) record.note = note; else delete record.note;
+  return record;
+}
+
+// ---- save and delete ----------------------------------------------------------------------------
+
+const LISTS = {qa: renderQaList, rf: renderRfList, ocr: renderOcrList, tb: renderTbList};
+const EDIT = {
+  qa: editQa,
+  rf: editRf,
+  ocr: (record) => (record ? openOcr(record.doc, record.page) : clearOcr()),
+  tb: editTb,
+};
+const BUILD = {qa: buildQa, rf: buildRf, ocr: buildOcr, tb: buildTb};
+
+async function saveRecord(key) {
+  const record = BUILD[key]();
+  const result = await api("/api/save", {file: FILES[key], record, new: !current[key]});
+  dirty[key] = false;
+  await loadRecords(key);
+  const saved = R[key].find((r) => r.id === result.id) || null;
+  if (key === "qa" || key === "tb") EDIT[key](saved, {jump: false});
+  else EDIT[key](saved);
+  showProblems(`${key}-problems`, result.problems);
+  const bad = result.problems.length;
+  toast(`已保存 ${result.id}${bad ? `，有 ${bad} 个问题（见表单下面）` : ""}`, bad > 0);
+  await refreshProgress();
+}
+
+async function deleteRecord(key) {
+  const record = current[key];
+  if (!record) { toast("这一条还没保存过", true); return; }
+  if (!confirm(`删除 ${record.id}？`)) return;
+  await api("/api/delete", {file: FILES[key], id: record.id});
+  dirty[key] = false;
+  await loadRecords(key);
+  EDIT[key](null);
+  toast(`已删除 ${record.id}`);
+  await refreshProgress();
+}
+
+for (const key of ["qa", "rf", "ocr", "tb"]) {
+  $(`${key}-form`).addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveRecord(key).catch(fail);
+  });
+}
+
+// ---- search -----------------------------------------------------------------------------------
+
+function highlight(text, needle) {
+  const span = el("span");
+  let start = 0;
+  while (needle) {
+    const at = text.indexOf(needle, start);
+    if (at < 0) break;
+    span.append(text.slice(start, at), el("mark", {text: text.slice(at, at + needle.length)}));
+    start = at + needle.length;
+  }
+  span.append(text.slice(start));
+  return span;
+}
+
+$("search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const query = $("search-query").value;
+  if (!query.trim()) return;
+  try {
+    const data = await api("/api/search", {query});
+    const needle = query.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+    const summary = data.hits.length
+      ? el("p", {text: `${data.hits.length} 页有「${query}」${data.hits.length >= 200 ? "（只列前 200 页）" : ""}：`})
+      : el("p", {class: "ok", text: `全部文档里都没有「${query}」`});
+    $("search-results").replaceChildren(summary, ...data.hits.map((hit) =>
+      el("div", {class: "hit", onclick: () => showPage(hit.doc, hit.page)},
+        el("b", {text: `${hit.doc} 第 ${hit.page} 页`}),
+        hit.count > 1 ? ` ×${hit.count}  ` : "  ",
+        highlight(hit.snippet, needle))));
+  } catch (error) { fail(error); }
+});
+
+// ---- documents --------------------------------------------------------------------------------
+
+function renderDocs() {
+  const head = el("tr", {}, ...["编号", "类型", "语言", "页数", "标题或文件", "预填"].map((t) => el("th", {text: t})));
+  const rows = S.docs.map((d) => el("tr", {},
+    el("td", {}, el("a", {href: "#", text: d.id, onclick: (e) => { e.preventDefault(); showPage(d.id, 1); }})),
+    el("td", {text: kindShort(d.kind)}),
+    el("td", {text: d.lang}),
+    el("td", {text: d.pages}),
+    el("td", {class: "file", title: d.file, text: d.title || d.file}),
+    el("td", {class: d.prefill ? "ok" : "err", text: d.prefill ? "有" : "没有"})));
+  $("docs-table").replaceChildren(
+    el("p", {text: `已登记 ${S.docs.length} 份文档，共 ${S.docs.reduce((n, d) => n + d.pages, 0)} 页。`}),
+    el("table", {class: "plain"}, head, ...rows));
+  const box = $("docs-new");
+  if (!S.unregistered.length) {
+    box.replaceChildren(el("p", {class: "hint",
+      text: "没有。新的截图放 docs/screenshots/，拍屏照片放 docs/photos/，放好后刷新这个页面。"}));
+    return;
+  }
+  box.replaceChildren(...S.unregistered.map(registerRow));
+}
+
+function registerRow(item) {
+  const id = el("input", {value: item.id, class: "short", title: "文档编号"});
+  const kind = el("select", {}, ...Object.keys(S.labels.kinds).map((k) => el("option", {value: k, text: kindShort(k)})));
+  kind.value = item.kind || "text_pdf";
+  const lang = el("select", {}, el("option", {value: "", text: "文档语言？"}),
+    ...Object.entries(S.labels.doc_langs).map(([k, v]) => el("option", {value: k, text: v})));
+  const title = el("input", {placeholder: "标题（可选）"});
+  const button = el("button", {type: "button", text: "登记", onclick: async () => {
+    if (!lang.value) { toast("先选文档的语言", true); return; }
+    try {
+      const result = await api("/api/register", {
+        file: item.file, id: id.value.trim(), kind: kind.value, lang: lang.value, title: title.value,
+      });
+      toast(`已登记 ${result.doc.id}（${result.doc.pages} 页）`, result.problems.length > 0);
+      await loadState();
+      renderDocs();
+    } catch (error) { fail(error); }
+  }});
+  return el("div", {class: "line"}, el("code", {text: item.file}), id, kind, lang, title, button);
+}
+
+// ---- check ------------------------------------------------------------------------------------
+
+$("check-run").addEventListener("click", async () => {
+  const out = $("check-out");
+  out.replaceChildren(el("p", {class: "hint", text: "检查中……"}));
+  try {
+    const data = await api("/api/check", {});
+    const labels = {"docs.jsonl": "文档", "qa.jsonl": "问答题", "refusal.jsonl": "拒答题", "ocr.jsonl": "OCR 标注页", "tables.jsonl": "表格"};
+    const counts = el("table", {class: "plain"},
+      el("tr", {}, el("th", {text: "文件"}), el("th", {text: "现在"}), el("th", {text: "目标"})),
+      ...Object.entries(labels).map(([file, label]) => el("tr", {},
+        el("td", {text: label}), el("td", {text: data.counts[file] || 0}),
+        el("td", {text: S.targets[file] ? `${S.targets[file]}` : ""}))));
+    const tally = (title, values, names) => el("table", {class: "plain"},
+      el("tr", {}, el("th", {text: title}), el("th", {text: "数量"})),
+      ...Object.entries(values).map(([k, n]) => el("tr", {}, el("td", {text: names && names[k] ? `${k}：${names[k].split("：")[0]}` : k}), el("td", {text: n}))));
+    out.replaceChildren(
+      el("p", {class: data.errors.length ? "err" : "ok",
+        text: `${data.errors.length} 个错误，${data.warnings.length} 个提醒`}),
+      counts,
+      tally("问答题题型", data.qa_types, S.labels.qa_types),
+      tally("问答题提问语言", data.qa_langs, S.labels.langs),
+      tally("拒答题类型", data.refusal_types, S.labels.refusal_types),
+      el("ul", {class: "problems"},
+        ...data.errors.map((p) => el("li", {text: p})),
+        ...data.warnings.map((p) => el("li", {class: "warning", text: p}))));
+    await refreshProgress();
+  } catch (error) { fail(error); }
+});
+
+// ---- start --------------------------------------------------------------------------------------
+
+async function init() {
+  await loadState();
+  fillSelect($("qa-lang"), S.labels.langs);
+  fillSelect($("rf-lang"), S.labels.langs);
+  fillSelect($("qa-type"), S.labels.qa_types, true);
+  fillSelect($("rf-type"), S.labels.refusal_types);
+  await Promise.all(["qa", "rf", "ocr", "tb"].map(loadRecords));
+  editQa(null);
+  editRf(null);
+  clearOcr();
+  editTb(null);
+  openTab("qa");
+}
+
+init().catch(fail);

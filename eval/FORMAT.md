@@ -7,7 +7,8 @@
 
 ```
 data/eval_private/          一个评测集就是一个目录
-  docs/                     文档文件：PDF、PPTX、截图、照片
+  docs/                     文档文件：PDF、PPTX、截图、照片（可以分子目录，例如
+                            slides/、reports/、screenshots/、photos/）
   docs.jsonl                文档登记表（必需）
   qa.jsonl                  问答题
   refusal.jsonl             拒答题
@@ -126,10 +127,10 @@ data/eval_private/          一个评测集就是一个目录
 | 来源 | 截图 | 拍屏照片 |
 |---|---|---|
 | P0 的样本（`data/samples/images/`、`data/samples/scans/`） | 5 | 5 |
-| 你新放的（位置等资料放好后确认） | 5 | 5 |
+| 你新放的（2026-12-11）：截图在 `docs/screenshots/`，拍屏在 `docs/photos/` | 5 | 5 |
 | 合计 | 10 | 10 |
 
-这 20 张都要复制进评测集的 `docs/` 并登记（`add-doc`），这样 sha256 一起冻结。
+P0 的 10 张也复制进了同样的两个目录。20 张都已登记，sha256 和题目一起冻结。以后再加图，用标注工具的"文档"页或 `add-doc` 登记。
 
 **标注规则**
 
@@ -188,7 +189,13 @@ data/eval_private/          一个评测集就是一个目录
 在 `eval/` 目录下运行（第一次先 `uv sync`）：
 
 ```
-# 登记一份文档（先把文件放进 data/eval_private/docs/）
+# 标注工具：本地网页，只监听 127.0.0.1（默认端口 8731，会自动打开浏览器）
+uv run python -m evalset annotate ../data/eval_private
+
+# Docling 预填 OCR 和表格（在仓库根目录运行，用 P0 的 Docling 环境；预填过、文件没变的文档会跳过）
+uv run --project experiments/p0_parsing/docling python eval/tools/docling_prefill.py data/eval_private
+
+# 登记一份文档（先把文件放进 data/eval_private/docs/；标注工具的"文档"页也能登记）
 uv run python -m evalset add-doc ../data/eval_private ../data/eval_private/docs/lecture02.pdf --id d01 --kind slides --lang en
 
 # 校验：错误会写明文件、行号和编号，不打印题目原文

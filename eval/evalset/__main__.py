@@ -7,6 +7,7 @@ add-doc DIR FILE --id ID --kind KIND --lang LANG [--title T]
 freeze DIR --lock LOCK --name NAME [--split] [--public] [--force]
                                        write the lock file (refuses while there are errors)
 check DIR --lock LOCK [--public]       does the set still match its lock?
+annotate DIR [--port P] [--no-browser] the annotation tool, a web page on 127.0.0.1
 """
 
 from __future__ import annotations
@@ -17,11 +18,12 @@ import json
 import sys
 from pathlib import Path
 
-from .documents import DOC_KINDS, count_pages
-from .jsonl import file_sha256
+from .annotate import serve
+from .documents import DOC_KINDS
 from .lock import build_lock, compare, read_lock, write_lock
 from .schema import DOC_LANGS, EvalSet, validate
 from .stats import summarize
+from .store import StoreError, add_doc
 
 
 def _print_problems(evalset: EvalSet) -> None:
@@ -51,27 +53,14 @@ def cmd_stats(args: argparse.Namespace) -> int:
 
 def cmd_add_doc(args: argparse.Namespace) -> int:
     root: Path = args.dir.resolve()
-    path: Path = args.file.resolve()
-    if not path.is_relative_to(root):
-        print(f"文件要放在评测集目录 {root} 里面（建议放进 docs/）", file=sys.stderr)
+    try:
+        record = add_doc(
+            root, args.file, doc_id=args.id, kind=args.kind, lang=args.lang, title=args.title
+        )
+    except StoreError as exc:
+        print(exc, file=sys.stderr)
         return 1
-    record = {
-        "id": args.id,
-        "file": path.relative_to(root).as_posix(),
-        "sha256": file_sha256(path),
-        "pages": count_pages(path),
-        "kind": args.kind,
-        "lang": args.lang,
-    }
-    if args.title:
-        record["title"] = args.title
-    docs = root / "docs.jsonl"
-    existing = docs.read_text(encoding="utf-8-sig") if docs.exists() else ""
-    if existing and not existing.endswith("\n"):
-        existing += "\n"
-    line = json.dumps(record, ensure_ascii=False)
-    docs.write_text(existing + line + "\n", encoding="utf-8", newline="\n")
-    print(line)
+    print(json.dumps(record, ensure_ascii=False))
     evalset = validate(root, check_files=True)
     _print_problems(evalset)
     return 1 if evalset.errors else 0
@@ -112,6 +101,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 1
     print(f"{args.dir} 和 {args.lock} 一致。")
     return 0
+
+
+def cmd_annotate(args: argparse.Namespace) -> int:
+    return serve(args.dir, port=args.port, open_browser=not args.no_browser)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -161,6 +154,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--lock", type=Path, required=True)
     p.add_argument("--public", action="store_true")
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("annotate", help="标注工具：本地网页，只监听 127.0.0.1")
+    p.add_argument("dir", type=Path)
+    p.add_argument("--port", type=int, default=8731)
+    p.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    p.set_defaults(func=cmd_annotate)
 
     args = parser.parse_args(argv)
     code: int = args.func(args)

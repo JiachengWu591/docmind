@@ -83,3 +83,32 @@ def resolve(rows: list[list[str]]) -> tuple[list[Cell], list[str]]:
             problems.append(f"从第 {ar + 1} 行第 {ac + 1} 格开始的合并区域不是矩形")
         cells.append(Cell(ar, ac, rowspan, colspan, unescape(rows[ar][ac])))
     return cells, problems
+
+
+def escape(text: str) -> str:
+    """The cell text as it is written in a grid: a lone marker character gets a backslash."""
+    return "\\" + text if text in (LEFT, UP) else text
+
+
+def to_rows(cells: list[Cell], n_rows: int, n_cols: int) -> list[list[str]]:
+    """The inverse of resolve: cells with spans -> a grid with merge markers.
+
+    Used to turn a parser's table (Docling's cells) into a starting point for annotation. Slots
+    no cell covers become "". A cell that would overlap one already placed, or reach outside the
+    grid, keeps only its top-left slot: the annotator fixes such tables by hand anyway.
+    """
+    grid: list[list[str | None]] = [[None] * n_cols for _ in range(n_rows)]
+    for cell in sorted(cells, key=lambda c: (c.row, c.col)):
+        r0, c0 = cell.row, cell.col
+        if not (0 <= r0 < n_rows and 0 <= c0 < n_cols) or grid[r0][c0] is not None:
+            continue
+        r1, c1 = r0 + max(cell.rowspan, 1), c0 + max(cell.colspan, 1)
+        slots = [(r, c) for r in range(r0, r1) for c in range(c0, c1)]
+        fits = r1 <= n_rows and c1 <= n_cols and all(grid[r][c] is None for r, c in slots)
+        grid[r0][c0] = escape(cell.text)
+        if not fits:
+            continue
+        for r, c in slots:
+            if (r, c) != (r0, c0):
+                grid[r][c] = UP if c == c0 else LEFT
+    return [["" if value is None else value for value in row] for row in grid]
