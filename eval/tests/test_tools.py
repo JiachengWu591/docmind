@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import struct
+import threading
+import time
 import zlib
 from pathlib import Path
 
@@ -124,6 +126,45 @@ def test_save_touches_only_its_own_line(tmp_path: Path) -> None:
     assert lines[0].startswith('{"id": "qa-002", "question"')  # FORMAT.md field order
     assert json.loads(lines[3]) == {"id": "qa-006", "question": "新题", "type": "fact"}
     assert not (tmp_path / "qa.jsonl.tmp").exists()
+
+
+def test_save_waits_for_a_program_that_has_the_file_open(tmp_path: Path) -> None:
+    """Windows refuses to replace an open file; a virus scanner keeps new files open a moment."""
+    path = tmp_path / "qa.jsonl"
+    path.write_text('{"id": "qa-001"}\n', encoding="utf-8")
+    reader = path.open(encoding="utf-8")
+    release = threading.Timer(0.3, reader.close)
+    release.start()
+    try:
+        assert store.save(tmp_path, "qa.jsonl", {"question": "q"}, new=True) == "qa-002"
+    finally:
+        release.join()
+    assert store.ids(tmp_path, "qa.jsonl") == ["qa-001", "qa-002"]
+
+
+def test_save_that_stays_refused_keeps_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "qa.jsonl"
+    path.write_bytes(b'{"id": "qa-001", "question": "kept"}\n')
+    waits: list[float] = []
+    sleep = time.sleep
+
+    def record_wait(seconds: float) -> None:
+        waits.append(seconds)
+        sleep(seconds)  # a scanner may really have the temporary file open; let it finish
+
+    monkeypatch.setattr("evalset.store.time.sleep", record_wait)
+
+    def refuse(self: Path, target: Path) -> Path:
+        raise PermissionError(13, "refused")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(store.StoreError, match=r"qa\.jsonl 正被别的程序占用"):
+        store.save(tmp_path, "qa.jsonl", {"id": "qa-001", "question": "new"}, new=False)
+    assert waits == list(store.RETRY_DELAYS)
+    assert path.read_bytes() == b'{"id": "qa-001", "question": "kept"}\n'
+    assert list(tmp_path.iterdir()) == [path]  # no temporary file left
 
 
 def test_save_and_delete_refuse_unknown_ids(tmp_path: Path) -> None:

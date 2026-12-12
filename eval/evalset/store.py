@@ -2,14 +2,17 @@
 
 Edits touch only the line of the record being saved: every other line, including lines that do
 not parse, is written back as it was. Files are replaced in one step (write a temporary file,
-then rename), so an interrupted save never leaves half a file. Output is UTF-8 without BOM, LF.
+then rename), so an interrupted save never leaves half a file; a replace that Windows refuses is
+retried. Output is UTF-8 without BOM, LF.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from .documents import count_pages
@@ -56,11 +59,35 @@ def _read(path: Path) -> list[tuple[str, Record | None]]:
     return lines
 
 
-def _write(path: Path, lines: list[str]) -> None:
-    text = "".join(line + "\n" for line in lines)
+# Windows refuses to replace a file that another program has open, and virus scanners and the
+# search indexer open every new file for a moment. Seconds to wait between tries, 1.6 s in all.
+RETRY_DELAYS = (0.02, 0.05, 0.1, 0.2, 0.4, 0.8)
+
+
+def _retry(step: Callable[[], object]) -> None:
+    for delay in RETRY_DELAYS:
+        try:
+            step()
+            return
+        except PermissionError:
+            time.sleep(delay)
+    step()
+
+
+def _write_text(path: Path, text: str) -> None:
+    """Replace a file in one step. If it stays refused, the old file is left as it was."""
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    try:
+        _retry(lambda: tmp.write_text(text, encoding="utf-8", newline="\n"))
+        _retry(lambda: tmp.replace(path))
+    except PermissionError as exc:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise StoreError(f"{path.name} 正被别的程序占用，这次没有保存。过几秒再试一次") from exc
+
+
+def _write(path: Path, lines: list[str]) -> None:
+    _write_text(path, "".join(line + "\n" for line in lines))
 
 
 def ids(root: Path, name: str) -> list[str]:
@@ -195,7 +222,10 @@ def _remove_draft(root: Path, name: str, draft_id: str) -> Record:
 def accept_draft(root: Path, name: str, draft_id: str, record: Record) -> tuple[str, str]:
     """Move a reviewed draft into the set. `record` is the draft as the reviewer left it; the
     origin is "claude" when its content is unchanged, else "claude_edited". Returns the new id
-    and the origin."""
+    and the origin.
+
+    Two files change: the question is added first, then the draft is removed. If the draft cannot
+    be removed, the question is taken out again, so a second try does not add it twice."""
     drafts = {rec.get("id"): rec for rec in read_drafts(root, name)}
     draft = drafts.get(draft_id)
     if draft is None:
@@ -203,7 +233,16 @@ def accept_draft(root: Path, name: str, draft_id: str, record: Record) -> tuple[
     origin = "claude" if same_content(name, draft, record) else "claude_edited"
     final = {key: value for key, value in record.items() if key != "id"} | {"origin": origin}
     new_id = save(root, name, final, new=True)
-    _remove_draft(root, name, draft_id)
+    try:
+        _remove_draft(root, name, draft_id)
+    except StoreError as exc:
+        try:
+            delete(root, name, new_id)
+        except StoreError:
+            raise StoreError(
+                f"题目已经存为 {new_id}，但草稿 {draft_id} 没能移走。请删掉这道草稿，不要再采纳一次"
+            ) from exc
+        raise StoreError("草稿没能移走，这次采纳已经撤销。过几秒再采纳一次") from exc
     return new_id, origin
 
 
@@ -212,7 +251,7 @@ def delete_draft(root: Path, name: str, draft_id: str) -> None:
     _remove_draft(root, name, draft_id)
     log = draft_log(root)
     log["deleted"][name] += 1
-    path = root / DRAFTS_DIR / DRAFT_LOG
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(log, indent=1) + "\n", encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    try:
+        _write_text(root / DRAFTS_DIR / DRAFT_LOG, json.dumps(log, indent=1) + "\n")
+    except StoreError as exc:
+        raise StoreError("草稿已经删掉，但删掉的数量没能记上") from exc

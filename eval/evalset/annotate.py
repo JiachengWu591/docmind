@@ -481,16 +481,19 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.NOT_FOUND, {"error": "没有这个地址"})
 
     def _post(self) -> None:
+        # Read the body before any refusal: if a connection is closed with data still unread,
+        # Windows may drop it before the answer arrives.
+        length = _int(self.headers.get("Content-Length"))
+        raw = self.rfile.read(length) if 0 <= length <= MAX_BODY else None
         if self.headers.get_content_type() != "application/json":
             raise ApiError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "只接受 application/json")
         origin = self.headers.get("Origin")
         if origin is not None and urlsplit(origin).netloc not in self.server.hosts:
             raise ApiError(HTTPStatus.FORBIDDEN, "只接受本页面发出的请求")
-        length = _int(self.headers.get("Content-Length"))
-        if not 0 <= length <= MAX_BODY:
+        if raw is None:
             raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "请求太大")
         try:
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            body = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ApiError(HTTPStatus.BAD_REQUEST, "请求不是合法的 JSON") from exc
         if not isinstance(body, dict):

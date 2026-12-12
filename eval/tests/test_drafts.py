@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -192,6 +193,78 @@ def test_deleted_drafts_are_only_counted(sample: tuple[Path, dict[str, Rows]]) -
     assert "过拟合" not in log
     with pytest.raises(store.StoreError):
         store.delete_draft(root, "ocr.jsonl", "dq-001")
+
+
+def refuse_replacing(monkeypatch: pytest.MonkeyPatch, refused: Callable[[Path], bool]) -> None:
+    """Path.replace raises PermissionError for the targets that `refused` picks. Only these made-up
+    refusals skip the wait: Windows may really refuse one of the others, which needs it."""
+    replace, sleep = Path.replace, time.sleep
+    made_up = False
+
+    def fake_replace(self: Path, target: Path) -> Path:
+        nonlocal made_up
+        made_up = refused(Path(target))
+        if made_up:
+            raise PermissionError(13, "refused")
+        return replace(self, target)
+
+    def fake_sleep(seconds: float) -> None:
+        if not made_up:
+            sleep(seconds)
+
+    monkeypatch.setattr(Path, "replace", fake_replace)
+    monkeypatch.setattr("evalset.store.time.sleep", fake_sleep)
+
+
+def test_accept_is_undone_when_the_draft_cannot_be_removed(
+    sample: tuple[Path, dict[str, Rows]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otherwise the question is in the set and still a draft, and a second try adds it twice."""
+    root, files = sample
+    draft = files["qa.jsonl"][0] | {"id": "dq-001"}
+    _drafts(root, [draft])
+    before = store.ids(root, "qa.jsonl")
+
+    with monkeypatch.context() as patch:
+        refuse_replacing(patch, lambda target: target.parent.name == "drafts")
+        with pytest.raises(store.StoreError, match="已经撤销"):
+            store.accept_draft(root, "qa.jsonl", "dq-001", draft)
+    assert store.ids(root, "qa.jsonl") == before
+    assert [d["id"] for d in store.read_drafts(root, "qa.jsonl")] == ["dq-001"]
+
+    new_id, _ = store.accept_draft(root, "qa.jsonl", "dq-001", draft)
+    assert store.ids(root, "qa.jsonl") == [*before, new_id]
+    assert store.read_drafts(root, "qa.jsonl") == []
+
+
+def test_accept_names_the_question_when_it_cannot_be_undone(
+    sample: tuple[Path, dict[str, Rows]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, files = sample
+    draft = files["qa.jsonl"][0] | {"id": "dq-001"}
+    _drafts(root, [draft])
+    adding = True
+
+    def refused(target: Path) -> bool:  # adding the question works, everything after it fails
+        nonlocal adding
+        adding = adding and target.parent.name != "drafts"
+        return not adding
+
+    refuse_replacing(monkeypatch, refused)
+    with pytest.raises(store.StoreError, match="已经存为 qa-007.*删掉这道草稿"):
+        store.accept_draft(root, "qa.jsonl", "dq-001", draft)
+    assert "qa-007" in store.ids(root, "qa.jsonl")
+
+
+def test_delete_draft_says_when_only_the_count_failed(
+    sample: tuple[Path, dict[str, Rows]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, files = sample
+    _drafts(root, [files["qa.jsonl"][0] | {"id": "dq-001"}])
+    refuse_replacing(monkeypatch, lambda target: target.name == "log.json")
+    with pytest.raises(store.StoreError, match="草稿已经删掉"):
+        store.delete_draft(root, "qa.jsonl", "dq-001")
+    assert store.read_drafts(root, "qa.jsonl") == []
 
 
 def test_stats_split_by_origin(sample: tuple[Path, dict[str, Rows]], rewrite: Rewrite) -> None:
