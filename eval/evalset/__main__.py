@@ -7,6 +7,7 @@ add-doc DIR FILE --id ID --kind KIND --lang LANG [--title T]
 freeze DIR --lock LOCK --name NAME [--split] [--public] [--force]
                                        write the lock file (refuses while there are errors)
 check DIR --lock LOCK [--public]       does the set still match its lock?
+spotcheck DIR                          draw the 30 questions for the spot check before the freeze
 annotate DIR [--port P] [--no-browser] the annotation tool, a web page on 127.0.0.1
 """
 
@@ -18,6 +19,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import spotcheck
 from .annotate import serve
 from .documents import DOC_KINDS
 from .lock import build_lock, compare, read_lock, write_lock
@@ -46,12 +48,30 @@ def cmd_stats(args: argparse.Namespace) -> int:
         "left": {name: len(read_drafts(args.dir, name)) for name in DRAFT_FILES},
         "deleted": draft_log(args.dir)["deleted"],
     }
-    text = summarize(evalset, split, drafts)
+    text = summarize(evalset, split, drafts, spotcheck.read(args.dir))
     if args.out:
         args.out.write_text(text + "\n", encoding="utf-8", newline="\n")
         print(f"已写入 {args.out}")
     else:
         print(text)
+    return 0
+
+
+def cmd_spotcheck(args: argparse.Namespace) -> int:
+    evalset = validate(args.dir, check_files=False)
+    if evalset.errors:
+        _print_problems(evalset)
+        print("有错误，先改好再抽。", file=sys.stderr)
+        return 1
+    try:
+        data = spotcheck.draw(evalset)
+    except StoreError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(
+        f"从 {sum(data['population'].values())} 道 Claude 起草的题里抽了 {len(data['items'])} 道，"
+    )
+    print(f"名单写进 {args.dir / spotcheck.PATH}。在标注工具的“抽查”页逐道核对。")
     return 0
 
 
@@ -158,6 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--lock", type=Path, required=True)
     p.add_argument("--public", action="store_true")
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("spotcheck", help="冻结前抽查：从 Claude 起草的题里随机抽 30 道")
+    p.add_argument("dir", type=Path)
+    p.set_defaults(func=cmd_spotcheck)
 
     p = sub.add_parser("annotate", help="标注工具：本地网页，只监听 127.0.0.1")
     p.add_argument("dir", type=Path)

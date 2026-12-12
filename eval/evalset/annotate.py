@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from . import prefill, store
+from . import prefill, spotcheck, store
 from .documents import DOC_KINDS, IMAGE_SUFFIXES
 from .jsonl import Record
 from .render import IMAGE_TYPES, pdf_page_texts, render_pdf_page
@@ -139,9 +139,6 @@ class App:
             ],
             "unregistered": self.unregistered(docs),
             "counts": {name: len(evalset.lines.get(name, [])) for name in FILES},
-            "self_written": sum(
-                r.get("origin", "self") == "self" for r in evalset.records("qa.jsonl")
-            ),
             "drafts": {name: len(store.read_drafts(self.root, name)) for name in DRAFT_FILES},
             "targets": TARGETS,
             "errors": len(evalset.errors),
@@ -253,7 +250,7 @@ class App:
             record.pop("origin", None)  # written here, by the annotator
         elif name in DRAFT_FILES:
             # The origin is the stored one, whatever the page sends; an accepted draft whose
-            # content changes becomes "claude_edited" (D-011).
+            # content changes becomes "claude_edited" (D-011, D-013).
             old = {r.get("id"): r for r in validate(self.root, check_files=False).records(name)}
             before = old.get(record.get("id"))
             if before is not None:
@@ -321,7 +318,7 @@ class App:
             "refusal_origins": _tally(evalset.records("refusal.jsonl"), "origin", "self"),
         }
 
-    # -- drafts (D-011) -------------------------------------------------------------------------
+    # -- drafts (D-011, D-013) ------------------------------------------------------------------
 
     def drafts(self) -> dict[str, Any]:
         checked = validate_drafts(self.root)
@@ -333,6 +330,8 @@ class App:
         return {
             "qa": checked.records("qa.jsonl"),
             "refusal": checked.records("refusal.jsonl"),
+            "ocr": checked.records("ocr.jsonl"),
+            "tables": checked.records("tables.jsonl"),
             "problems": problems,
             "deleted": store.draft_log(self.root)["deleted"],
             "origins": {
@@ -361,6 +360,30 @@ class App:
         except store.StoreError as exc:
             raise ApiError(HTTPStatus.CONFLICT, str(exc)) from exc
         return {"deleted": draft_id}
+
+    # -- spot check before the freeze (D-012) ---------------------------------------------------
+
+    def spot_check(self) -> dict[str, Any]:
+        data = spotcheck.read(self.root)
+        if data is None:
+            return {"items": [], "summary": None}
+        formal = validate(self.root, check_files=False)
+        now = {name: {r.get("id"): r for r in formal.records(name)} for name in DRAFT_FILES}
+        items = [
+            item | {"changed": spotcheck.changed_since(item, now[item["file"]])}
+            for item in data["items"]
+        ]
+        return {"items": items, "summary": spotcheck.summary(data)}
+
+    def judge(self, body: dict[str, Any]) -> dict[str, Any]:
+        rid, verdict, comment = body.get("id"), body.get("verdict"), body.get("comment", "")
+        if not all(isinstance(v, str) for v in (rid, verdict, comment)):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "要有 id、verdict 和 comment")
+        try:
+            spotcheck.judge(self.root, str(rid), str(verdict), str(comment))
+        except store.StoreError as exc:
+            raise ApiError(HTTPStatus.CONFLICT, str(exc)) from exc
+        return self.spot_check()
 
     def find(self, body: dict[str, Any]) -> dict[str, Any]:
         query = body.get("query")
@@ -473,6 +496,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, app.page_text(query.get("doc", ""), _int(query.get("page"))))
         elif url.path == "/api/drafts":
             self._json(HTTPStatus.OK, app.drafts())
+        elif url.path == "/api/spotcheck":
+            self._json(HTTPStatus.OK, app.spot_check())
         elif url.path == "/api/prefill":
             self._json(
                 HTTPStatus.OK, app.page_prefill(query.get("doc", ""), _int(query.get("page")))
@@ -508,6 +533,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/table": app.table,
             "/api/drafts/accept": app.accept_draft,
             "/api/drafts/delete": app.delete_draft,
+            "/api/spotcheck": app.judge,
         }
         route = routes.get(urlsplit(self.path).path)
         if route is None:

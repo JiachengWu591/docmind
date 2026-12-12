@@ -80,7 +80,15 @@ code { font-size: 12px; background: #eee; padding: 1px 4px; word-break: break-al
 .list.tall { max-height: 62vh; }
 .draftbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; margin-bottom: 6px; background: #fff7e0; border: 1px solid #f0d58c; border-radius: 3px; }
 .draftbar span { flex: 1 1 14em; }
+.draftbar .unsure { flex: 1 1 100%; margin: 0; }
+.draftbar .unsure:empty { display: none; }
+.item .unsure { color: #8a5a00; font-size: 12px; margin-right: 6px; }
 #textpanel { flex: none; max-height: 38%; overflow: auto; padding: 6px 10px; background: #fff; border-top: 1px solid #ccc; }
 #pagetext { margin: 4px 0 0; white-space: pre-wrap; font: 13px/1.45 ui-monospace, Consolas, "Microsoft YaHei Mono", monospace; }
 #texttoggle.active { background: #d8e8fa; border-color: #0a66c2; }
+#spot-question { font-size: 16px; padding: 8px 10px; background: #fff; border: 1px solid #ddd; }
+#spot-answer h4 { margin: 10px 0 2px; font-size: 13px; }
+#spot-answer ul { margin: 0; padding-left: 20px; }
+#spot-ok.active { background: #137333; border-color: #137333; color: #fff; }
+#spot-wrong.active { background: #b00020; border-color: #b00020; color: #fff; }
 .kw { font-size: 12px; padding: 1px 6px; }

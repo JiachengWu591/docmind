@@ -184,7 +184,7 @@ def test_accept_draft_records_whether_it_was_edited(
 def test_deleted_drafts_are_only_counted(sample: tuple[Path, dict[str, Rows]]) -> None:
     root, files = sample
     _drafts(root, [files["qa.jsonl"][0] | {"id": f"dq-00{i}"} for i in (1, 2)])
-    assert store.draft_log(root)["deleted"] == {"qa.jsonl": 0, "refusal.jsonl": 0}
+    assert set(store.draft_log(root)["deleted"].values()) == {0}
     store.delete_draft(root, "qa.jsonl", "dq-002")
     store.delete_draft(root, "qa.jsonl", "dq-001")
     assert store.draft_log(root)["deleted"]["qa.jsonl"] == 2
@@ -251,7 +251,7 @@ def test_accept_names_the_question_when_it_cannot_be_undone(
         return not adding
 
     refuse_replacing(monkeypatch, refused)
-    with pytest.raises(store.StoreError, match="已经存为 qa-007.*删掉这道草稿"):
+    with pytest.raises(store.StoreError, match="已经存为 qa-007.*删掉这个草稿"):
         store.accept_draft(root, "qa.jsonl", "dq-001", draft)
     assert "qa-007" in store.ids(root, "qa.jsonl")
 
@@ -351,7 +351,8 @@ def test_review_drafts_through_the_tool(
     data = client.call("/api/drafts")[1]
     assert [d["id"] for d in data["qa"]] == ["dq-001", "dq-002"]
     assert data["problems"] == {} and data["origins"]["qa.jsonl"] == {"self": 6}
-    assert client.call("/api/state")[1]["drafts"] == {"qa.jsonl": 2, "refusal.jsonl": 1}
+    counts = client.call("/api/state")[1]["drafts"]
+    assert (counts["qa.jsonl"], counts["refusal.jsonl"], counts["ocr.jsonl"]) == (2, 1, 0)
 
     status, result = client.call(
         "/api/drafts/accept", {"file": "qa.jsonl", "draft_id": "dq-001", "record": draft}
@@ -384,6 +385,6 @@ def test_review_drafts_through_the_tool(
     accepted_rf = {r["id"]: r for r in validate(root).records("refusal.jsonl")}["rf-002"]
     assert accepted_rf["searched"] == ["SVM", "版本"]
     assert (
-        client.call("/api/drafts/accept", {"file": "ocr.jsonl", "draft_id": "x", "record": {}})[0]
+        client.call("/api/drafts/accept", {"file": "docs.jsonl", "draft_id": "x", "record": {}})[0]
         == 400
     )

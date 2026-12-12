@@ -74,7 +74,7 @@ def _retry(step: Callable[[], object]) -> None:
     step()
 
 
-def _write_text(path: Path, text: str) -> None:
+def write_text(path: Path, text: str) -> None:
     """Replace a file in one step. If it stays refused, the old file is left as it was."""
     tmp = path.with_name(path.name + ".tmp")
     try:
@@ -87,7 +87,7 @@ def _write_text(path: Path, text: str) -> None:
 
 
 def _write(path: Path, lines: list[str]) -> None:
-    _write_text(path, "".join(line + "\n" for line in lines))
+    write_text(path, "".join(line + "\n" for line in lines))
 
 
 def ids(root: Path, name: str) -> list[str]:
@@ -159,17 +159,19 @@ def add_doc(
     return record
 
 
-# -- drafts (D-011): Claude's drafts in <set>/drafts/, reviewed one by one ----------------------
+# -- drafts (D-011, D-013): Claude's drafts in <set>/drafts/, reviewed one by one ---------------
 
 DRAFT_LOG = "log.json"
 CONTENT_FIELDS = {
     "qa.jsonl": ("question", "lang", "type", "answer_points", "evidence"),
     "refusal.jsonl": ("question", "lang", "type", "why_absent"),
+    "ocr.jsonl": ("doc", "page", "text"),
+    "tables.jsonl": ("doc", "pages", "caption", "header_rows", "header_cols", "rows"),
 }
 
 
 def _content(name: str, record: Record) -> list[object]:
-    """What the reviewer can change about a question. A note or the searched keywords are not
+    """What the reviewer can change about a draft. A note or the searched keywords are not
     part of it: adding a note does not make a draft "edited"."""
     out: list[object] = []
     for key in CONTENT_FIELDS[name]:
@@ -182,6 +184,10 @@ def _content(name: str, record: Record) -> list[object]:
             ]
         elif key == "answer_points" and isinstance(value, list):
             value = [str(v).strip() for v in value]
+        elif key == "rows" and isinstance(value, list):
+            value = [[" ".join(str(c).split()) for c in row] for row in value]
+        elif key in ("caption", "header_cols"):  # optional: absent is the same as empty or 0
+            value = str(value or "").strip()
         elif isinstance(value, str):
             value = value.strip()
         out.append(value)
@@ -224,26 +230,47 @@ def accept_draft(root: Path, name: str, draft_id: str, record: Record) -> tuple[
     origin is "claude" when its content is unchanged, else "claude_edited". Returns the new id
     and the origin.
 
-    Two files change: the question is added first, then the draft is removed. If the draft cannot
-    be removed, the question is taken out again, so a second try does not add it twice."""
+    An OCR page is annotated once: if the set already has a record for the page and its text is
+    still empty, the draft fills that record; if it has text, the draft is refused.
+
+    Two files change: the record is saved first, then the draft is removed. If the draft cannot
+    be removed, the save is undone, so a second try does not add it twice."""
     drafts = {rec.get("id"): rec for rec in read_drafts(root, name)}
     draft = drafts.get(draft_id)
     if draft is None:
         raise StoreError(f"草稿里没有 {draft_id!r}，可能已经处理过了")
     origin = "claude" if same_content(name, draft, record) else "claude_edited"
     final = {key: value for key, value in record.items() if key != "id"} | {"origin": origin}
-    new_id = save(root, name, final, new=True)
+    empty = _ocr_page(root, final) if name == "ocr.jsonl" else None
+    if empty is not None and str(empty.get("text") or "").strip():
+        raise StoreError(f"这一页已经有标注 {empty['id']}，没有采纳。要用草稿的话，先删掉它")
+    if empty is not None:
+        new_id = save(root, name, final | {"id": empty["id"]}, new=False)
+    else:
+        new_id = save(root, name, final, new=True)
     try:
         _remove_draft(root, name, draft_id)
     except StoreError as exc:
         try:
-            delete(root, name, new_id)
+            if empty is not None:
+                save(root, name, empty, new=False)
+            else:
+                delete(root, name, new_id)
         except StoreError:
             raise StoreError(
-                f"题目已经存为 {new_id}，但草稿 {draft_id} 没能移走。请删掉这道草稿，不要再采纳一次"
+                f"已经存为 {new_id}，但草稿 {draft_id} 没能移走。请删掉这个草稿，不要再采纳一次"
             ) from exc
         raise StoreError("草稿没能移走，这次采纳已经撤销。过几秒再采纳一次") from exc
     return new_id, origin
+
+
+def _ocr_page(root: Path, record: Record) -> Record | None:
+    """The set's OCR record for the same page, if there is one."""
+    page = (record.get("doc"), record.get("page"))
+    for _, rec in _read(root / "ocr.jsonl"):
+        if rec is not None and "id" in rec and (rec.get("doc"), rec.get("page")) == page:
+            return rec
+    return None
 
 
 def delete_draft(root: Path, name: str, draft_id: str) -> None:
@@ -252,6 +279,6 @@ def delete_draft(root: Path, name: str, draft_id: str) -> None:
     log = draft_log(root)
     log["deleted"][name] += 1
     try:
-        _write_text(root / DRAFTS_DIR / DRAFT_LOG, json.dumps(log, indent=1) + "\n")
+        write_text(root / DRAFTS_DIR / DRAFT_LOG, json.dumps(log, indent=1) + "\n")
     except StoreError as exc:
         raise StoreError("草稿已经删掉，但删掉的数量没能记上") from exc

@@ -38,6 +38,7 @@
   <section id="editor">
     <nav id="tabs">
       <button type="button" data-tab="drafts">草稿</button>
+      <button type="button" data-tab="spot">抽查</button>
       <button type="button" data-tab="qa">问答题</button>
       <button type="button" data-tab="refusal">拒答题</button>
       <button type="button" data-tab="ocr">OCR</button>
@@ -49,17 +50,39 @@
 
     <div class="tab" id="tab-drafts">
       <div id="drafts-summary"></div>
-      <p class="hint">这些题由 Claude 起草（DECISIONS D-011）。点一道开始审：左边自动翻到答案所在的页，右边是可以改的表单。
-        每一道你决定：原样采纳、改了再采纳、或删掉。采纳时才分配正式编号；问题、语言、题型、答案要点、答案位置改了任何一处，
-        都记为"改了再采纳"。删掉的草稿只记数量。</p>
-      <p class="hint"><b>另外至少自己写 30 道问答题</b>（"问答题"页点"新题"），优先综合题（multi）和答案只在图里的题
-        （P0 的 10 张旧图 shot01–05、photo01–05）。</p>
+      <p class="hint">这些是 Claude 写的初稿（DECISIONS D-011 到 D-013），采纳之后才进评测集。点一个开始：左边自动翻到对应的页，右边可以改。
+        每一个你决定：原样采纳、改了再采纳、或删掉。改了任何一处都记为"改了再采纳"，只加备注不算改。删掉的只记数量。</p>
+      <p class="hint"><b>OCR 和表格要逐行、逐格对着左边的原图看</b>，不要只看通不通顺。标着"不确定"的排在前面，先看它们，黄色条里写了哪里拿不准。</p>
+      <p class="hint">"至少自己写 30 道问答题"的要求已经取消（D-012）。想自己写题，在"问答题"页点"新题"。</p>
       <div class="line">
         <button type="button" id="drafts-start-qa">从第一道问答题草稿开始审</button>
         <button type="button" id="drafts-start-rf">从第一道拒答题草稿开始审</button>
+        <button type="button" id="drafts-start-ocr">从第一张 OCR 初稿开始核对</button>
+        <button type="button" id="drafts-start-tb">从第一张表格初稿开始核对</button>
         <label>只看 <select id="drafts-filter"></select></label>
       </div>
       <div class="list tall" id="drafts-list"></div>
+    </div>
+
+    <div class="tab" id="tab-spot">
+      <div id="spot-summary"></div>
+      <p class="hint">冻结前随机抽查 Claude 起草的题（DECISIONS D-012）。对着左边的页面核对，再选"没问题"或"有错"。
+        算有错：答案要点或答案位置有错、有漏，题型不对，问题说不清问的是哪份文档，或者拒答题其实答得出来。
+        只是说法可以更好，不算错，想说的写在说明里。</p>
+      <p class="hint">这里显示的是抽出来那一刻的版本。发现有错，选"有错"就行，不用在这里改；之后改题，不影响已经记下的结果。</p>
+      <div class="list" id="spot-list"></div>
+      <form id="spot-form" class="hidden" autocomplete="off">
+        <div class="line"><b id="spot-id"></b><span class="hint" id="spot-tags"></span></div>
+        <div id="spot-question"></div>
+        <div id="spot-answer"></div>
+        <label for="spot-comment">说明（可选）：哪里有错，应该是什么</label>
+        <textarea id="spot-comment" rows="2"></textarea>
+        <div class="actions">
+          <button type="button" id="spot-ok">没问题</button>
+          <button type="button" class="danger" id="spot-wrong">有错</button>
+          <button type="button" id="spot-next">先跳过，看下一道</button>
+        </div>
+      </form>
     </div>
 
     <div class="tab" id="tab-qa">
@@ -74,6 +97,7 @@
           <button type="button" class="danger" id="qa-draft-delete">删掉这道草稿</button>
           <button type="button" id="qa-draft-skip">跳过，看下一道</button>
           <button type="button" id="qa-draft-exit">退出审稿</button>
+          <p class="unsure" id="qa-draftnote"></p>
         </div>
         <div class="line"><span>编号</span><b id="qa-id"></b></div>
         <label for="qa-question">问题</label>
@@ -118,6 +142,7 @@
           <button type="button" class="danger" id="rf-draft-delete">删掉这道草稿</button>
           <button type="button" id="rf-draft-skip">跳过，看下一道</button>
           <button type="button" id="rf-draft-exit">退出审稿</button>
+          <p class="unsure" id="rf-draftnote"></p>
         </div>
         <div class="line"><span>编号</span><b id="rf-id"></b></div>
         <label for="rf-question">问题</label>
@@ -147,9 +172,16 @@
     </div>
 
     <div class="tab" id="tab-ocr">
-      <p class="hint">点一张图开始。先载入 Docling 预填，再对着左边的原图逐行改。</p>
+      <p class="hint">点一张图开始，对着左边的原图逐行改。标着"有初稿待核对"的，点开就是 Claude 写的初稿；没有初稿的，先载入 Docling 预填。</p>
       <div class="list" id="ocr-list"></div>
       <form id="ocr-form" autocomplete="off">
+        <div class="draftbar hidden" id="ocr-draftbar">
+          <span id="ocr-draftinfo"></span>
+          <button type="button" class="danger" id="ocr-draft-delete">删掉这个初稿</button>
+          <button type="button" id="ocr-draft-skip">跳过，看下一个</button>
+          <button type="button" id="ocr-draft-exit">退出核对</button>
+          <p class="unsure" id="ocr-draftnote"></p>
+        </div>
         <div class="line">
           <span>编号</span><b id="ocr-id"></b>
           <span>文档</span><b id="ocr-doc"></b>
@@ -165,7 +197,7 @@
           表格一行一行从左到右读；错字照抄（eval/FORMAT.md §5）。</p>
         <label>note <input id="ocr-note"></label>
         <div class="actions">
-          <button type="submit">保存（Ctrl+S）</button>
+          <button type="submit" id="ocr-submit">保存（Ctrl+S）</button>
           <button type="button" class="danger" id="ocr-delete">删除</button>
         </div>
         <ul class="problems" id="ocr-problems"></ul>
@@ -179,6 +211,13 @@
       </div>
       <div class="list" id="tb-list"></div>
       <form id="tb-form" autocomplete="off">
+        <div class="draftbar hidden" id="tb-draftbar">
+          <span id="tb-draftinfo"></span>
+          <button type="button" class="danger" id="tb-draft-delete">删掉这个初稿</button>
+          <button type="button" id="tb-draft-skip">跳过，看下一个</button>
+          <button type="button" id="tb-draft-exit">退出核对</button>
+          <p class="unsure" id="tb-draftnote"></p>
+        </div>
         <div class="line">
           <span>编号</span><b id="tb-id"></b>
           <span>文档</span><b id="tb-doc"></b>
@@ -208,7 +247,7 @@
         <div id="tb-preview"></div>
         <label>note <input id="tb-note"></label>
         <div class="actions">
-          <button type="submit">保存（Ctrl+S）</button>
+          <button type="submit" id="tb-submit">保存（Ctrl+S）</button>
           <button type="button" class="danger" id="tb-delete">删除</button>
         </div>
         <ul class="problems" id="tb-problems"></ul>

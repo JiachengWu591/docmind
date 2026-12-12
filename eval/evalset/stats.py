@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from . import spotcheck
 from .documents import DOC_KINDS
 from .schema import ORIGINS, QA_TYPES, REFUSAL_TYPES, EvalSet
 from .tables import resolve
@@ -23,12 +24,32 @@ def _table(title: str, counter: Counter[str], labels: dict[str, str] | None = No
     return lines
 
 
+def _spot_check(data: dict[str, Any]) -> list[str]:
+    s = spotcheck.summary(data)
+    out = [
+        "### 冻结前抽查",
+        "",
+        f"从 {s['population']} 道 Claude 起草的题里随机抽 {s['size']} 道（种子 {data['seed']}，"
+        f"{data['drawn_on']} 抽），已查 {s['checked']} 道，有错 {s['wrong']} 道。",
+    ]
+    if s["rate"] is not None:
+        low, high = s["interval"]
+        out.append(f"错误率 {s['rate']:.1%}，95% Wilson 区间 {low:.1%}–{high:.1%}。")
+    if s["checked"] < s["size"]:
+        out.append("还没查完，查完再用这个数字。")
+    if s["wrong_ids"]:
+        out.append(f"有错的题：{'、'.join(s['wrong_ids'])}。")
+    return [*out, ""]
+
+
 def summarize(
     evalset: EvalSet,
     split: dict[str, Any] | None = None,
     drafts: dict[str, dict[str, int]] | None = None,
+    spot: dict[str, Any] | None = None,
 ) -> str:
-    """`drafts`: {"left": {file: n}, "deleted": {file: n}} for Claude's drafts (D-011)."""
+    """`drafts`: {"left": {file: n}, "deleted": {file: n}} for Claude's drafts (D-011).
+    `spot`: the spot check (spotcheck.read)."""
     docs = {r["id"]: r for r in evalset.records("docs.jsonl") if "id" in r}
     qa = evalset.records("qa.jsonl")
     refusal = evalset.records("refusal.jsonl")
@@ -73,10 +94,19 @@ def summarize(
     if drafts and (any(drafts["left"].values()) or any(drafts["deleted"].values())):
         out += ["### Claude 起草的草稿", ""]
         out += ["| | 待审 | 删掉 |", "|---|---|---|"]
-        for name, label in (("qa.jsonl", "问答题"), ("refusal.jsonl", "拒答题")):
+        labels = {
+            "qa.jsonl": "问答题",
+            "refusal.jsonl": "拒答题",
+            "ocr.jsonl": "OCR 标注",
+            "tables.jsonl": "表格标注",
+        }
+        for name, label in labels.items():
             left, deleted = drafts["left"].get(name, 0), drafts["deleted"].get(name, 0)
             out.append(f"| {label} | {left} | {deleted} |")
         out += [""]
+
+    if spot:
+        out += _spot_check(spot)
 
     if split and split.get("files"):
         out += ["### dev / test 切分", ""]
@@ -98,6 +128,8 @@ def summarize(
         out += _table("页面类型", by_kind, _kind_labels())
         chars = sum(len(str(r.get("text", ""))) for r in ocr)
         out += ["", f"共 {len(ocr)} 页，正确文本共 {chars} 个字符。", ""]
+        out += _table("来源", Counter(str(r.get("origin", "self")) for r in ocr), ORIGINS)
+        out += [""]
 
     if tables:
         out += ["### 表格标注", ""]
@@ -114,6 +146,8 @@ def summarize(
             f"格子数从 {min(sizes, default=0)} 到 {max(sizes, default=0)}。",
             "",
         ]
+        out += _table("来源", Counter(str(t.get("origin", "self")) for t in tables), ORIGINS)
+        out += [""]
     return "\n".join(out)
 
 

@@ -39,7 +39,8 @@ REFUSAL_TYPES = {
 
 PUBLIC_LICENSES = {"CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0", "public-domain"}
 
-# Who wrote a question (D-011). A record without "origin" was written by the annotator.
+# Who wrote a question (D-011) or a first OCR or table annotation (D-013). A record without
+# "origin" was written by the annotator.
 ORIGINS = {
     "self": "自己写的",
     "claude": "Claude 起草，原样采纳",
@@ -47,12 +48,20 @@ ORIGINS = {
 }
 
 DRAFTS_DIR = "drafts"
-DRAFT_FILES = ("qa.jsonl", "refusal.jsonl")
+QUESTION_FILES = ("qa.jsonl", "refusal.jsonl")
+DRAFT_FILES = (*QUESTION_FILES, "ocr.jsonl", "tables.jsonl")
 DRAFT_ID_PATTERNS = {
     "qa.jsonl": re.compile(r"^dq-\d{3,}$"),
     "refusal.jsonl": re.compile(r"^dr-\d{3,}$"),
+    "ocr.jsonl": re.compile(r"^do-\d{3,}$"),
+    "tables.jsonl": re.compile(r"^dt-\d{3,}$"),
 }
-DRAFT_ID_HINTS = {"qa.jsonl": "dq-001", "refusal.jsonl": "dr-001"}
+DRAFT_ID_HINTS = {
+    "qa.jsonl": "dq-001",
+    "refusal.jsonl": "dr-001",
+    "ocr.jsonl": "do-001",
+    "tables.jsonl": "dt-001",
+}
 
 ID_PATTERNS = {
     "docs.jsonl": re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"),
@@ -132,6 +141,7 @@ FIELDS: dict[str, dict[str, Spec]] = {
         "page": Spec(int),
         "text": Spec(str),
         "prefilled_from": _OPT_STR,
+        "origin": _OPT_STR,
         "note": _NOTE,
     },
     "tables.jsonl": {
@@ -143,6 +153,7 @@ FIELDS: dict[str, dict[str, Spec]] = {
         "header_cols": Spec(int, required=False),
         "rows": Spec(list),
         "prefilled_from": _OPT_STR,
+        "origin": _OPT_STR,
         "note": _NOTE,
     },
 }
@@ -300,6 +311,11 @@ class _Checker:
                 self.error(name, line, f"编号重复，第 {seen[rid]} 行已经用过")
                 continue
             seen[rid] = line.number
+            origin = line.record.get("origin")
+            if isinstance(origin, str) and "origin" in FIELDS[name] and origin not in ORIGINS:
+                self.error(name, line, f"origin 只能是 {', '.join(ORIGINS)}")
+            if self.drafts and name in DRAFT_FILES and "origin" in line.record:
+                self.error(name, line, "草稿不写 origin：采纳时由标注工具填")
             good.append(line)
         return good
 
@@ -442,11 +458,6 @@ class _Checker:
                 self.warn(name, line, "lang=en，但问题里有中文字符")
             if lang == "zh" and not has_cjk:
                 self.warn(name, line, "lang=zh，但问题里没有中文字符")
-        origin = rec.get("origin")
-        if isinstance(origin, str) and origin not in ORIGINS:
-            self.error(name, line, f"origin 只能是 {', '.join(ORIGINS)}")
-        if self.drafts and "origin" in rec:
-            self.error(name, line, "草稿不写 origin：采纳时由标注工具填")
         source = rec.get("source", "self")
         if isinstance(source, str) and source != "self":
             for key in ("source_license", "source_ref"):
@@ -589,9 +600,8 @@ class _Checker:
         self.check_docs()
         self.check_qa()
         self.check_refusal()
-        if not self.drafts:
-            self.check_ocr()
-            self.check_tables()
+        self.check_ocr()
+        self.check_tables()
         self.cross_file()
         return self.set
 
@@ -603,8 +613,9 @@ def validate(root: Path, *, public: bool = False, check_files: bool = True) -> E
 
 
 def validate_drafts(root: Path) -> EvalSet:
-    """Check the drafts in <set>/drafts/ (Claude's drafts waiting for review, D-011) with the
-    same rules as the set, against the set's documents. Draft ids are dq-001 and dr-001."""
+    """Check the drafts in <set>/drafts/ (Claude's drafts waiting for review, D-011 and D-013)
+    with the same rules as the set, against the set's documents. Draft ids are dq-001, dr-001,
+    do-001 and dt-001."""
     return _Checker(root, public=False, check_files=False, drafts=True).run()
 
 
