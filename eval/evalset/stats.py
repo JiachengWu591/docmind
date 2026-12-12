@@ -6,7 +6,7 @@ from collections import Counter
 from typing import Any
 
 from .documents import DOC_KINDS
-from .schema import QA_TYPES, REFUSAL_TYPES, EvalSet
+from .schema import ORIGINS, QA_TYPES, REFUSAL_TYPES, EvalSet
 from .tables import resolve
 
 
@@ -23,7 +23,12 @@ def _table(title: str, counter: Counter[str], labels: dict[str, str] | None = No
     return lines
 
 
-def summarize(evalset: EvalSet, split: dict[str, Any] | None = None) -> str:
+def summarize(
+    evalset: EvalSet,
+    split: dict[str, Any] | None = None,
+    drafts: dict[str, dict[str, int]] | None = None,
+) -> str:
+    """`drafts`: {"left": {file: n}, "deleted": {file: n}} for Claude's drafts (D-011)."""
     docs = {r["id"]: r for r in evalset.records("docs.jsonl") if "id" in r}
     qa = evalset.records("qa.jsonl")
     refusal = evalset.records("refusal.jsonl")
@@ -41,6 +46,8 @@ def summarize(evalset: EvalSet, split: dict[str, Any] | None = None) -> str:
         out += _table("题型", Counter(str(q.get("type")) for q in qa), QA_TYPES)
         out += [""]
         out += _table("提问语言", Counter(str(q.get("lang")) for q in qa))
+        out += [""]
+        out += _table("来源", Counter(str(q.get("origin", "self")) for q in qa), ORIGINS)
         kinds: Counter[str] = Counter()
         cross = 0
         for q in qa:
@@ -59,6 +66,16 @@ def summarize(evalset: EvalSet, split: dict[str, Any] | None = None) -> str:
         out += _table("类型", Counter(str(q.get("type")) for q in refusal), REFUSAL_TYPES)
         out += [""]
         out += _table("提问语言", Counter(str(q.get("lang")) for q in refusal))
+        out += [""]
+        out += _table("来源", Counter(str(q.get("origin", "self")) for q in refusal), ORIGINS)
+        out += [""]
+
+    if drafts and (any(drafts["left"].values()) or any(drafts["deleted"].values())):
+        out += ["### Claude 起草的草稿", ""]
+        out += ["| | 待审 | 删掉 |", "|---|---|---|"]
+        for name, label in (("qa.jsonl", "问答题"), ("refusal.jsonl", "拒答题")):
+            left, deleted = drafts["left"].get(name, 0), drafts["deleted"].get(name, 0)
+            out.append(f"| {label} | {left} | {deleted} |")
         out += [""]
 
     if split and split.get("files"):

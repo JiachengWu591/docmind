@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .documents import count_pages
 from .jsonl import Record, file_sha256
-from .schema import FIELDS
+from .schema import DRAFT_FILES, DRAFTS_DIR, FIELDS
 
 EDITABLE = ("qa.jsonl", "refusal.jsonl", "ocr.jsonl", "tables.jsonl")
 ID_PREFIX = {"qa.jsonl": "qa-", "refusal.jsonl": "rf-", "ocr.jsonl": "ocr-", "tables.jsonl": "tb-"}
@@ -130,3 +130,89 @@ def add_doc(
     lines = [raw for raw, _ in _read(docs)]
     _write(docs, [*lines, dumps(record)])
     return record
+
+
+# -- drafts (D-011): Claude's drafts in <set>/drafts/, reviewed one by one ----------------------
+
+DRAFT_LOG = "log.json"
+CONTENT_FIELDS = {
+    "qa.jsonl": ("question", "lang", "type", "answer_points", "evidence"),
+    "refusal.jsonl": ("question", "lang", "type", "why_absent"),
+}
+
+
+def _content(name: str, record: Record) -> list[object]:
+    """What the reviewer can change about a question. A note or the searched keywords are not
+    part of it: adding a note does not make a draft "edited"."""
+    out: list[object] = []
+    for key in CONTENT_FIELDS[name]:
+        value = record.get(key)
+        if key == "evidence" and isinstance(value, list):
+            value = [
+                (e.get("doc"), e.get("page"), str(e.get("where") or "").strip())
+                for e in value
+                if isinstance(e, dict)
+            ]
+        elif key == "answer_points" and isinstance(value, list):
+            value = [str(v).strip() for v in value]
+        elif isinstance(value, str):
+            value = value.strip()
+        out.append(value)
+    return out
+
+
+def same_content(name: str, a: Record, b: Record) -> bool:
+    return _content(name, a) == _content(name, b)
+
+
+def drafts_path(root: Path, name: str) -> Path:
+    return root / DRAFTS_DIR / name
+
+
+def read_drafts(root: Path, name: str) -> list[Record]:
+    return [rec for _, rec in _read(drafts_path(root, name)) if rec is not None]
+
+
+def draft_log(root: Path) -> dict[str, dict[str, int]]:
+    path = root / DRAFTS_DIR / DRAFT_LOG
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    deleted = data.get("deleted", {}) if isinstance(data, dict) else {}
+    return {"deleted": {name: int(deleted.get(name, 0)) for name in DRAFT_FILES}}
+
+
+def _remove_draft(root: Path, name: str, draft_id: str) -> Record:
+    if name not in DRAFT_FILES:
+        raise StoreError(f"{name} 没有草稿")
+    path = drafts_path(root, name)
+    lines = _read(path)
+    found = [rec for _, rec in lines if rec is not None and rec.get("id") == draft_id]
+    if not found:
+        raise StoreError(f"草稿里没有 {draft_id!r}，可能已经处理过了")
+    _write(path, [raw for raw, rec in lines if rec is None or rec.get("id") != draft_id])
+    return found[0]
+
+
+def accept_draft(root: Path, name: str, draft_id: str, record: Record) -> tuple[str, str]:
+    """Move a reviewed draft into the set. `record` is the draft as the reviewer left it; the
+    origin is "claude" when its content is unchanged, else "claude_edited". Returns the new id
+    and the origin."""
+    drafts = {rec.get("id"): rec for rec in read_drafts(root, name)}
+    draft = drafts.get(draft_id)
+    if draft is None:
+        raise StoreError(f"草稿里没有 {draft_id!r}，可能已经处理过了")
+    origin = "claude" if same_content(name, draft, record) else "claude_edited"
+    final = {key: value for key, value in record.items() if key != "id"} | {"origin": origin}
+    new_id = save(root, name, final, new=True)
+    _remove_draft(root, name, draft_id)
+    return new_id, origin
+
+
+def delete_draft(root: Path, name: str, draft_id: str) -> None:
+    """Drop a draft. Only the number of deleted drafts is kept (drafts/log.json)."""
+    _remove_draft(root, name, draft_id)
+    log = draft_log(root)
+    log["deleted"][name] += 1
+    path = root / DRAFTS_DIR / DRAFT_LOG
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(log, indent=1) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)

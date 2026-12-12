@@ -32,7 +32,18 @@ from . import prefill, store
 from .documents import DOC_KINDS, IMAGE_SUFFIXES
 from .jsonl import Record
 from .render import IMAGE_TYPES, pdf_page_texts, render_pdf_page
-from .schema import DOC_LANGS, FILES, LANGS, OCR_KINDS, QA_TYPES, REFUSAL_TYPES, validate
+from .schema import (
+    DOC_LANGS,
+    DRAFT_FILES,
+    FILES,
+    LANGS,
+    OCR_KINDS,
+    ORIGINS,
+    QA_TYPES,
+    REFUSAL_TYPES,
+    validate,
+    validate_drafts,
+)
 from .search import search
 from .tables import resolve
 
@@ -119,12 +130,19 @@ class App:
         return {
             "root": str(self.root),
             "docs": [
-                {key: rec.get(key) for key in ("id", "file", "kind", "lang", "pages", "title")}
-                | {"prefill": doc_id in prefilled}
+                {
+                    key: rec.get(key)
+                    for key in ("id", "file", "kind", "lang", "pages", "title", "shows")
+                }
+                | {"prefill": doc_id in prefilled or isinstance(rec.get("shows"), dict)}
                 for doc_id, rec in docs.items()
             ],
             "unregistered": self.unregistered(docs),
             "counts": {name: len(evalset.lines.get(name, [])) for name in FILES},
+            "self_written": sum(
+                r.get("origin", "self") == "self" for r in evalset.records("qa.jsonl")
+            ),
+            "drafts": {name: len(store.read_drafts(self.root, name)) for name in DRAFT_FILES},
             "targets": TARGETS,
             "errors": len(evalset.errors),
             "warnings": len(evalset.warnings),
@@ -135,6 +153,7 @@ class App:
                 "qa_types": QA_TYPES,
                 "refusal_types": REFUSAL_TYPES,
                 "ocr_kinds": sorted(OCR_KINDS),
+                "origins": ORIGINS,
             },
         }
 
@@ -170,20 +189,58 @@ class App:
         return self.images[key], "image/png"
 
     def page_prefill(self, doc_id: str, page: int) -> dict[str, Any]:
-        return prefill.page(self.root, self.doc(doc_id), page)
+        doc = self.doc(doc_id)
+        result = prefill.page(self.root, doc, page)
+        shown = self.shown_text(doc)
+        if shown is not None:  # a picture of a PDF page: its text layer beats OCR (D-011)
+            result["tool"], result["text"] = shown
+        return result
+
+    def shown_text(self, doc: Record) -> tuple[str, str] | None:
+        """For an image whose `shows` names a PDF page: (label, that page's text layer)."""
+        shows = doc.get("shows")
+        if not isinstance(shows, dict):
+            return None
+        target = self.docs().get(str(shows.get("doc")))
+        page = shows.get("page")
+        if target is None or not isinstance(page, int):
+            return None
+        texts = self.doc_texts(target)
+        if not 1 <= page <= len(texts) or not str(target["file"]).lower().endswith(".pdf"):
+            return None
+        label = f"{target['id']} 第 {page} 页的 PDF 文字层（pypdfium2）"
+        return label, texts[page - 1]
+
+    def doc_texts(self, doc: Record) -> list[str]:
+        """Text of every page: the PDF text layer, or the OCR prefill of an image."""
+        key = (str(doc["id"]), str(doc.get("sha256")))
+        if key not in self.texts:
+            path = self.doc_path(doc)
+            if path.suffix.lower() == ".pdf":
+                texts = pdf_page_texts(path)
+            else:
+                texts = prefill.texts(self.root, doc)
+            self.texts[key] = [t.replace("\r\n", "\n").replace("\r", "\n") for t in texts]
+        return self.texts[key]
 
     def page_texts(self) -> dict[str, list[str]]:
-        out: dict[str, list[str]] = {}
-        for doc_id, doc in self.docs().items():
-            key = (doc_id, str(doc.get("sha256")))
-            if key not in self.texts:
-                path = self.doc_path(doc)
-                if path.suffix.lower() == ".pdf":
-                    self.texts[key] = pdf_page_texts(path)
-                else:
-                    self.texts[key] = prefill.texts(self.root, doc)
-            out[doc_id] = self.texts[key]
-        return out
+        return {doc_id: self.doc_texts(doc) for doc_id, doc in self.docs().items()}
+
+    def page_text(self, doc_id: str, page: int) -> dict[str, Any]:
+        """What the viewer shows under the page: text to copy key words from."""
+        doc = self.doc(doc_id)
+        pages = doc.get("pages")
+        if not isinstance(pages, int) or not 1 <= page <= pages:
+            raise ApiError(HTTPStatus.NOT_FOUND, f"文档 {doc_id} 没有第 {page} 页")
+        shown = self.shown_text(doc)
+        if shown is not None:
+            return {"source": shown[0], "text": shown[1]}
+        if str(doc["file"]).lower().endswith(".pdf"):
+            return {"source": "PDF 文字层", "text": self.doc_texts(doc)[page - 1]}
+        text = self.doc_texts(doc)[page - 1]
+        if not text:
+            return {"source": "还没有 OCR 预填", "text": ""}
+        return {"source": "Docling OCR 预填（可能有识别错误）", "text": text}
 
     # -- write ----------------------------------------------------------------------------------
 
@@ -191,6 +248,22 @@ class App:
         name, record, new = body.get("file"), body.get("record"), body.get("new")
         if not isinstance(name, str) or not isinstance(record, dict):
             raise ApiError(HTTPStatus.BAD_REQUEST, "要有 file 和 record")
+        record = dict(record)
+        if new:
+            record.pop("origin", None)  # written here, by the annotator
+        elif name in DRAFT_FILES:
+            # The origin is the stored one, whatever the page sends; an accepted draft whose
+            # content changes becomes "claude_edited" (D-011).
+            old = {r.get("id"): r for r in validate(self.root, check_files=False).records(name)}
+            before = old.get(record.get("id"))
+            if before is not None:
+                stored = before.get("origin")
+                if stored is None:
+                    record.pop("origin", None)
+                else:
+                    record["origin"] = stored
+                if stored == "claude" and not store.same_content(name, before, record):
+                    record["origin"] = "claude_edited"
         try:
             rid = store.save(self.root, name, record, new=bool(new))
         except store.StoreError as exc:
@@ -243,8 +316,51 @@ class App:
             "counts": {name: len(evalset.lines.get(name, [])) for name in FILES},
             "qa_types": _tally(evalset.records("qa.jsonl"), "type"),
             "qa_langs": _tally(evalset.records("qa.jsonl"), "lang"),
+            "qa_origins": _tally(evalset.records("qa.jsonl"), "origin", "self"),
             "refusal_types": _tally(evalset.records("refusal.jsonl"), "type"),
+            "refusal_origins": _tally(evalset.records("refusal.jsonl"), "origin", "self"),
         }
+
+    # -- drafts (D-011) -------------------------------------------------------------------------
+
+    def drafts(self) -> dict[str, Any]:
+        checked = validate_drafts(self.root)
+        problems: dict[str, list[str]] = {}
+        for p in checked.problems:
+            if p.rid and p.file.startswith("drafts/"):
+                problems.setdefault(p.rid, []).append(str(p))
+        formal = validate(self.root, check_files=False)
+        return {
+            "qa": checked.records("qa.jsonl"),
+            "refusal": checked.records("refusal.jsonl"),
+            "problems": problems,
+            "deleted": store.draft_log(self.root)["deleted"],
+            "origins": {
+                name: _tally(formal.records(name), "origin", "self") for name in DRAFT_FILES
+            },
+        }
+
+    def accept_draft(self, body: dict[str, Any]) -> dict[str, Any]:
+        name, draft_id, record = body.get("file"), body.get("draft_id"), body.get("record")
+        if name not in DRAFT_FILES or not isinstance(draft_id, str) or not isinstance(record, dict):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "要有 file、draft_id 和 record")
+        try:
+            rid, origin = store.accept_draft(self.root, str(name), draft_id, record)
+        except store.StoreError as exc:
+            raise ApiError(HTTPStatus.CONFLICT, str(exc)) from exc
+        evalset = validate(self.root, check_files=False)
+        problems = [str(p) for p in evalset.problems if p.rid == rid and p.file == name]
+        return {"id": rid, "origin": origin, "problems": problems}
+
+    def delete_draft(self, body: dict[str, Any]) -> dict[str, Any]:
+        name, draft_id = body.get("file"), body.get("draft_id")
+        if name not in DRAFT_FILES or not isinstance(draft_id, str):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "要有 file 和 draft_id")
+        try:
+            store.delete_draft(self.root, str(name), draft_id)
+        except store.StoreError as exc:
+            raise ApiError(HTTPStatus.CONFLICT, str(exc)) from exc
+        return {"deleted": draft_id}
 
     def find(self, body: dict[str, Any]) -> dict[str, Any]:
         query = body.get("query")
@@ -263,10 +379,10 @@ class App:
         return {"cells": [asdict(c) for c in cells], "problems": problems}
 
 
-def _tally(records: list[Record], key: str) -> dict[str, int]:
+def _tally(records: list[Record], key: str, default: str | None = None) -> dict[str, int]:
     out: dict[str, int] = {}
     for record in records:
-        value = str(record.get(key))
+        value = str(record.get(key, default))
         out[value] = out.get(value, 0) + 1
     return out
 
@@ -353,6 +469,10 @@ class Handler(BaseHTTPRequestHandler):
                 query.get("doc", ""), _int(query.get("page")), _float(query.get("scale"))
             )
             self._send(HTTPStatus.OK, body, content_type)
+        elif url.path == "/api/text":
+            self._json(HTTPStatus.OK, app.page_text(query.get("doc", ""), _int(query.get("page"))))
+        elif url.path == "/api/drafts":
+            self._json(HTTPStatus.OK, app.drafts())
         elif url.path == "/api/prefill":
             self._json(
                 HTTPStatus.OK, app.page_prefill(query.get("doc", ""), _int(query.get("page")))
@@ -383,6 +503,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/check": lambda _body: app.check(),
             "/api/search": app.find,
             "/api/table": app.table,
+            "/api/drafts/accept": app.accept_draft,
+            "/api/drafts/delete": app.delete_draft,
         }
         route = routes.get(urlsplit(self.path).path)
         if route is None:

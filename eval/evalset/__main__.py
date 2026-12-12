@@ -21,9 +21,9 @@ from pathlib import Path
 from .annotate import serve
 from .documents import DOC_KINDS
 from .lock import build_lock, compare, read_lock, write_lock
-from .schema import DOC_LANGS, EvalSet, validate
+from .schema import DOC_LANGS, DRAFT_FILES, EvalSet, validate
 from .stats import summarize
-from .store import StoreError, add_doc
+from .store import StoreError, add_doc, draft_log, read_drafts
 
 
 def _print_problems(evalset: EvalSet) -> None:
@@ -42,7 +42,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def cmd_stats(args: argparse.Namespace) -> int:
     evalset = validate(args.dir, check_files=False)
     split = read_lock(args.lock).get("split") if args.lock else None
-    text = summarize(evalset, split)
+    drafts = {
+        "left": {name: len(read_drafts(args.dir, name)) for name in DRAFT_FILES},
+        "deleted": draft_log(args.dir)["deleted"],
+    }
+    text = summarize(evalset, split, drafts)
     if args.out:
         args.out.write_text(text + "\n", encoding="utf-8", newline="\n")
         print(f"已写入 {args.out}")

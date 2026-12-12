@@ -26,12 +26,18 @@
         <option value="2">原尺寸</option>
         <option value="3">放大</option>
       </select>
+      <button type="button" id="texttoggle" title="在下面显示这一页的文字，方便复制关键词">文字</button>
     </div>
     <div id="pageview"><img id="pageimg" alt="文档页面"></div>
+    <div id="textpanel" class="hidden">
+      <div class="hint" id="textsource"></div>
+      <pre id="pagetext"></pre>
+    </div>
   </section>
 
   <section id="editor">
     <nav id="tabs">
+      <button type="button" data-tab="drafts">草稿</button>
       <button type="button" data-tab="qa">问答题</button>
       <button type="button" data-tab="refusal">拒答题</button>
       <button type="button" data-tab="ocr">OCR</button>
@@ -41,6 +47,21 @@
       <button type="button" data-tab="check">检查</button>
     </nav>
 
+    <div class="tab" id="tab-drafts">
+      <div id="drafts-summary"></div>
+      <p class="hint">这些题由 Claude 起草（DECISIONS D-011）。点一道开始审：左边自动翻到答案所在的页，右边是可以改的表单。
+        每一道你决定：原样采纳、改了再采纳、或删掉。采纳时才分配正式编号；问题、语言、题型、答案要点、答案位置改了任何一处，
+        都记为"改了再采纳"。删掉的草稿只记数量。</p>
+      <p class="hint"><b>另外至少自己写 30 道问答题</b>（"问答题"页点"新题"），优先综合题（multi）和答案只在图里的题
+        （P0 的 10 张旧图 shot01–05、photo01–05）。</p>
+      <div class="line">
+        <button type="button" id="drafts-start-qa">从第一道问答题草稿开始审</button>
+        <button type="button" id="drafts-start-rf">从第一道拒答题草稿开始审</button>
+        <label>只看 <select id="drafts-filter"></select></label>
+      </div>
+      <div class="list tall" id="drafts-list"></div>
+    </div>
+
     <div class="tab" id="tab-qa">
       <div class="listbar">
         <input id="qa-filter" placeholder="筛选：编号或问题里的字">
@@ -48,6 +69,12 @@
       </div>
       <div class="list" id="qa-list"></div>
       <form id="qa-form" autocomplete="off">
+        <div class="draftbar hidden" id="qa-draftbar">
+          <span id="qa-draftinfo"></span>
+          <button type="button" class="danger" id="qa-draft-delete">删掉这道草稿</button>
+          <button type="button" id="qa-draft-skip">跳过，看下一道</button>
+          <button type="button" id="qa-draft-exit">退出审稿</button>
+        </div>
         <div class="line"><span>编号</span><b id="qa-id"></b></div>
         <label for="qa-question">问题</label>
         <textarea id="qa-question" rows="3"></textarea>
@@ -72,7 +99,7 @@
           <label>note <input id="qa-note"></label>
         </details>
         <div class="actions">
-          <button type="submit">保存（Ctrl+S）</button>
+          <button type="submit" id="qa-submit">保存（Ctrl+S）</button>
           <button type="button" class="danger" id="qa-delete">删除</button>
         </div>
         <ul class="problems" id="qa-problems"></ul>
@@ -86,6 +113,12 @@
       </div>
       <div class="list" id="rf-list"></div>
       <form id="rf-form" autocomplete="off">
+        <div class="draftbar hidden" id="rf-draftbar">
+          <span id="rf-draftinfo"></span>
+          <button type="button" class="danger" id="rf-draft-delete">删掉这道草稿</button>
+          <button type="button" id="rf-draft-skip">跳过，看下一道</button>
+          <button type="button" id="rf-draft-exit">退出审稿</button>
+        </div>
         <div class="line"><span>编号</span><b id="rf-id"></b></div>
         <label for="rf-question">问题</label>
         <textarea id="rf-question" rows="3"></textarea>
@@ -97,6 +130,7 @@
         <p class="hint" id="rf-type-hint"></p>
         <label for="rf-why">为什么资料里没有（why_absent）</label>
         <textarea id="rf-why" rows="2"></textarea>
+        <div class="line" id="rf-searched"></div>
         <details>
           <summary>来源和备注</summary>
           <label>source（默认 self：自己写的）<input id="rf-source"></label>
@@ -105,7 +139,7 @@
           <label>note <input id="rf-note"></label>
         </details>
         <div class="actions">
-          <button type="submit">保存（Ctrl+S）</button>
+          <button type="submit" id="rf-submit">保存（Ctrl+S）</button>
           <button type="button" class="danger" id="rf-delete">删除</button>
         </div>
         <ul class="problems" id="rf-problems"></ul>

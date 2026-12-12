@@ -73,6 +73,9 @@ async function refreshProgress() {
 function renderProgress() {
   const names = [["qa.jsonl", "问答"], ["refusal.jsonl", "拒答"], ["ocr.jsonl", "OCR"], ["tables.jsonl", "表格"]];
   const parts = names.map(([file, label]) => `${label} ${S.counts[file] || 0}/${S.targets[file]}`);
+  const drafts = (S.drafts["qa.jsonl"] || 0) + (S.drafts["refusal.jsonl"] || 0);
+  parts.push(`自己写的问答题 ${S.self_written}/30`);
+  if (drafts) parts.push(`草稿待审 ${drafts}`);
   $("progress").textContent = `${parts.join(" · ")} · ${S.errors} 个错误 · ${S.warnings} 个提醒`;
   $("progress").className = S.errors ? "err" : "";
 }
@@ -105,6 +108,17 @@ function fillSelect(select, options, short = false) {
     el("option", {value, text: `${value}：${short ? label.split("：")[0] : label}`})));
 }
 
+// The last question's language and type, for the next new question.
+const LAST = (() => {
+  try { return JSON.parse(localStorage.getItem("docmind.last") || "{}"); } catch { return {}; }
+})();
+function remember(key, record) {
+  if (key !== "qa" && key !== "rf") return;
+  LAST[key] = {lang: record.lang, type: record.type};
+  try { localStorage.setItem("docmind.last", JSON.stringify(LAST)); } catch { /* storage off */ }
+}
+const lastOf = (key, field, fallback) => (LAST[key] && LAST[key][field]) || fallback;
+
 function setOptional(record, key, value) {
   const text = (value || "").trim();
   if (text) record[key] = text; else delete record[key];
@@ -112,7 +126,7 @@ function setOptional(record, key, value) {
 
 // ---- page viewer ----------------------------------------------------------------------------
 
-const view = {doc: null, page: 1, zoom: "fit"};
+const view = {doc: null, page: 1, zoom: "fit", text: localStorage.getItem("docmind.text") === "1"};
 const pageListeners = [];
 
 function fillDocSelect() {
@@ -154,6 +168,27 @@ $("prev").addEventListener("click", () => showPage(view.doc, view.page - 1));
 $("next").addEventListener("click", () => showPage(view.doc, view.page + 1));
 $("zoom").addEventListener("change", () => { view.zoom = $("zoom").value; showPage(view.doc, view.page, true); });
 
+// The page's text under the image: the PDF text layer, or the OCR prefill of an image.
+let textToken = 0;
+async function refreshText() {
+  $("textpanel").classList.toggle("hidden", !view.text);
+  $("texttoggle").classList.toggle("active", view.text);
+  if (!view.text || !view.doc) return;
+  const token = ++textToken;
+  try {
+    const data = await api(`/api/text?doc=${encodeURIComponent(view.doc)}&page=${view.page}`);
+    if (token !== textToken) return;
+    $("textsource").textContent = `${view.doc} 第 ${view.page} 页 · ${data.source}`;
+    $("pagetext").textContent = data.text || "（这一页没有文字）";
+  } catch (error) { fail(error); }
+}
+$("texttoggle").addEventListener("click", () => {
+  view.text = !view.text;
+  try { localStorage.setItem("docmind.text", view.text ? "1" : "0"); } catch { /* storage off */ }
+  refreshText();
+});
+pageListeners.push(refreshText);
+
 const FORMS = {qa: "qa-form", refusal: "rf-form", ocr: "ocr-form", tables: "tb-form"};
 document.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -180,6 +215,7 @@ function openTab(name) {
     tab.classList.toggle("active", tab.id === `tab-${name}`);
   }
   if (name === "docs") renderDocs();
+  if (name === "drafts") renderDrafts();
   if (name === "tables") refreshPagePrefill().catch(fail);
   if (name === "ocr") renderOcrList();
 }
@@ -224,16 +260,19 @@ function questionList(key, tags) {
   if (!R[key].length) $(`${key}-list`).append(el("div", {class: "hint", text: "还没有题"}));
 }
 
-function fillQuestion(key, record) {
-  current[key] = record;
-  $(`${key}-id`).textContent = record ? record.id : "新题（保存时分配编号）";
+function fillQuestion(key, record, asDraft = false) {
+  current[key] = asDraft ? null : record;
+  $(`${key}-id`).textContent = asDraft ? "采纳时分配编号"
+    : record ? `${record.id}${record.origin && record.origin !== "self" ? `（${S.labels.origins[record.origin] || record.origin}）` : ""}`
+      : "新题（保存时分配编号）";
   $(`${key}-question`).value = record ? record.question || "" : "";
-  $(`${key}-lang`).value = record ? record.lang || "zh" : "zh";
+  $(`${key}-lang`).value = record ? record.lang || "zh" : lastOf(key, "lang", "zh");
   langTouched[key] = Boolean(record);
   for (const field of ["source", "source_license", "source_ref", "note"]) {
     $(`${key}-${field}`).value = record ? record[field] || "" : "";
   }
-  showProblems(`${key}-problems`, record ? P[key][record.id] : null);
+  const problems = record ? (asDraft ? D.problems[record.id] : P[key][record.id]) : null;
+  showProblems(`${key}-problems`, problems);
 }
 
 function buildQuestion(key) {
@@ -256,14 +295,17 @@ function renderQaList() {
   questionList("qa", (r) => [r.type || "?", r.lang || "?", `${(r.evidence || []).length} 处`]);
 }
 
-function editQa(record, {jump = true} = {}) {
-  fillQuestion("qa", record);
-  $("qa-type").value = record ? record.type || "fact" : "fact";
+function editQa(record, {jump = true, asDraft = false} = {}) {
+  fillQuestion("qa", record, asDraft);
+  $("qa-type").value = record ? record.type || "fact" : lastOf("qa", "type", "fact");
   $("qa-points").value = record ? (record.answer_points || []).join("\n") : "";
-  evidence = record ? (record.evidence || []).map((e) => ({...e})) : [];
+  // a new question starts with the page on the left as its answer location
+  evidence = record ? (record.evidence || []).map((e) => ({...e}))
+    : view.doc ? [{doc: view.doc, page: view.page}] : [];
   renderEvidence();
   typeHint();
   dirty.qa = false;
+  if (!asDraft) setDraft("qa", null);
   renderQaList();
   if (record && jump && evidence.length) showPage(evidence[0].doc, evidence[0].page);
 }
@@ -299,6 +341,7 @@ function renderEvidence() {
   if (!evidence.length) {
     $("qa-evidence").append(el("p", {class: "hint", text: "还没有。翻到答案所在的页，点「加上左边这一页」。"}));
   }
+  updateSubmitLabel("qa");
 }
 
 $("qa-add-ev").addEventListener("click", () => {
@@ -328,18 +371,38 @@ function renderRfList() {
   questionList("rf", (r) => [r.type || "?", r.lang || "?"]);
 }
 
-function editRf(record) {
-  fillQuestion("rf", record);
-  $("rf-type").value = record ? record.type || "near_miss" : "near_miss";
+let rfSearched = []; // keywords searched in all documents when the refusal was drafted
+
+function editRf(record, {asDraft = false} = {}) {
+  fillQuestion("rf", record, asDraft);
+  $("rf-type").value = record ? record.type || "near_miss" : lastOf("rf", "type", "near_miss");
   $("rf-why").value = record ? record.why_absent || "" : "";
+  rfSearched = record && Array.isArray(record.searched) ? [...record.searched] : [];
+  renderSearched();
   typeHint();
   dirty.rf = false;
+  if (!asDraft) setDraft("rf", null);
   renderRfList();
+}
+
+function renderSearched() {
+  const box = $("rf-searched");
+  if (!rfSearched.length) { box.replaceChildren(); return; }
+  box.replaceChildren(el("span", {class: "hint", text: "起草时在全部文档里搜过的关键词（点一个再搜一次；搜得到的，备注里写了为什么不算答案）："}),
+    ...rfSearched.map((word) => el("button", {type: "button", class: "kw", text: word,
+      onclick: () => runSearch(word)})));
+}
+
+function runSearch(query) {
+  openTab("search");
+  $("search-query").value = query;
+  $("search-form").requestSubmit();
 }
 
 function buildRf() {
   const record = buildQuestion("rf");
   record.why_absent = $("rf-why").value.trim();
+  if (rfSearched.length) record.searched = rfSearched; else delete record.searched;
   return record;
 }
 
@@ -715,6 +778,7 @@ const BUILD = {qa: buildQa, rf: buildRf, ocr: buildOcr, tb: buildTb};
 async function saveRecord(key) {
   const record = BUILD[key]();
   const result = await api("/api/save", {file: FILES[key], record, new: !current[key]});
+  remember(key, record);
   dirty[key] = false;
   await loadRecords(key);
   const saved = R[key].find((r) => r.id === result.id) || null;
@@ -741,9 +805,175 @@ async function deleteRecord(key) {
 for (const key of ["qa", "rf", "ocr", "tb"]) {
   $(`${key}-form`).addEventListener("submit", (event) => {
     event.preventDefault();
-    saveRecord(key).catch(fail);
+    (draft[key] ? acceptDraft(key) : saveRecord(key)).catch(fail);
   });
 }
+
+// ---- drafts: Claude's drafts, reviewed one by one (D-011) ------------------------------------
+
+let D = {qa: [], refusal: [], problems: {}, deleted: {}, origins: {}};
+const draft = {qa: null, rf: null, ocr: null, tb: null}; // the draft under review
+const DRAFT_FILE = {qa: "qa.jsonl", rf: "refusal.jsonl"};
+const draftList = (key) => (key === "qa" ? D.qa : D.refusal);
+const firstEvidence = (r) => (Array.isArray(r.evidence) && r.evidence[0]) || {};
+
+async function loadDrafts() {
+  D = await api("/api/drafts");
+  renderDrafts();
+}
+
+function contentOf(key, r) {
+  const text = (v) => String(v ?? "").trim();
+  if (key === "qa") {
+    return JSON.stringify([text(r.question), r.lang, r.type,
+      (r.answer_points || []).map(text),
+      (r.evidence || []).map((e) => [e.doc, e.page, text(e.where)])]);
+  }
+  return JSON.stringify([text(r.question), r.lang, r.type, text(r.why_absent)]);
+}
+
+function updateSubmitLabel(key) {
+  const button = $(`${key}-submit`);
+  if (!button) return;
+  if (!draft[key]) { button.textContent = "保存（Ctrl+S）"; return; }
+  const same = contentOf(key, draft[key]) === contentOf(key, BUILD[key]());
+  button.textContent = same ? "原样采纳（Ctrl+S）" : "改了再采纳（Ctrl+S）";
+}
+
+function setDraft(key, record) {
+  draft[key] = record;
+  $(`${key}-draftbar`).classList.toggle("hidden", !record);
+  $(`${key}-delete`).classList.toggle("hidden", Boolean(record));
+  if (record) {
+    const list = draftList(key);
+    const index = list.findIndex((r) => r.id === record.id);
+    $(`${key}-draftinfo`).textContent =
+      `审草稿 ${record.id}（Claude 起草）：这一类还剩 ${list.length} 道，这是其中第 ${index + 1} 道`;
+  }
+  updateSubmitLabel(key);
+}
+
+function reviewDraft(key, record) {
+  openTab(key === "qa" ? "qa" : "refusal");
+  if (key === "qa") editQa(record, {asDraft: true}); else editRf(record, {asDraft: true});
+  setDraft(key, record);
+}
+
+function goToDraft(key, id) {
+  const list = draftList(key);
+  const target = list.find((r) => r.id === id) || list[0];
+  if (target) { reviewDraft(key, target); return; }
+  setDraft(key, null);
+  EDIT[key](null);
+  toast(key === "qa" ? "问答题草稿都审完了" : "拒答题草稿都审完了");
+}
+
+function following(key, id, wrap = false) {
+  const list = draftList(key);
+  const index = list.findIndex((r) => r.id === id);
+  const next = list[index + 1] || (wrap ? list[0] : list[index - 1]);
+  return next ? next.id : null;
+}
+
+async function acceptDraft(key) {
+  const reviewed = draft[key];
+  const record = BUILD[key]();
+  delete record.id;
+  const next = following(key, reviewed.id);
+  const result = await api("/api/drafts/accept",
+    {file: DRAFT_FILE[key], draft_id: reviewed.id, record});
+  remember(key, record);
+  dirty[key] = false;
+  await Promise.all([loadRecords(key), loadDrafts()]);
+  const how = result.origin === "claude" ? "原样采纳" : "改了再采纳";
+  const bad = result.problems.length;
+  toast(`${reviewed.id} 已采纳为 ${result.id}（${how}）${bad ? `，有 ${bad} 个问题，列表里标了 ⚠` : ""}`, bad > 0);
+  goToDraft(key, next);
+  await refreshProgress();
+}
+
+async function deleteCurrentDraft(key) {
+  const reviewed = draft[key];
+  if (!reviewed) return;
+  if (!confirm(`删掉草稿 ${reviewed.id}？只记删掉的数量，不能恢复。`)) return;
+  const next = following(key, reviewed.id);
+  await api("/api/drafts/delete", {file: DRAFT_FILE[key], draft_id: reviewed.id});
+  dirty[key] = false;
+  await loadDrafts();
+  goToDraft(key, next);
+  await refreshProgress();
+}
+
+for (const key of ["qa", "rf"]) {
+  $(`${key}-form`).addEventListener("input", () => updateSubmitLabel(key));
+  $(`${key}-draft-delete`).addEventListener("click", () => deleteCurrentDraft(key).catch(fail));
+  $(`${key}-draft-skip`).addEventListener("click", () => {
+    if (!draft[key] || !leave(key)) return;
+    dirty[key] = false;
+    goToDraft(key, following(key, draft[key].id, true));
+  });
+  $(`${key}-draft-exit`).addEventListener("click", () => {
+    if (!leave(key)) return;
+    setDraft(key, null);
+    EDIT[key](null);
+  });
+}
+
+function draftItem(key, record, tags) {
+  const problems = D.problems[record.id];
+  return el("div", {
+    class: "item",
+    title: problems ? problems.join("\n") : null,
+    onclick: () => { if (leave(key)) reviewDraft(key, record); },
+  },
+  problems ? el("span", {class: "bad", text: "⚠"}) : null,
+  el("span", {class: "rid", text: record.id}),
+  ...tags.map((t) => el("span", {class: "tag", text: t})),
+  String(record.question || ""));
+}
+
+function renderDrafts() {
+  const count = (name, origin) => (D.origins[name] && D.origins[name][origin]) || 0;
+  const rows = [["问答题", "qa.jsonl", D.qa], ["拒答题", "refusal.jsonl", D.refusal]];
+  $("drafts-summary").replaceChildren(el("table", {class: "plain"},
+    el("tr", {}, ...["", "待审草稿", "原样采纳", "改了再采纳", "删掉", "自己写的"].map((t) => el("th", {text: t}))),
+    ...rows.map(([label, name, list]) => el("tr", {},
+      el("td", {text: label}), el("td", {text: list.length}),
+      el("td", {text: count(name, "claude")}), el("td", {text: count(name, "claude_edited")}),
+      el("td", {text: D.deleted[name] || 0}), el("td", {text: count(name, "self")})))));
+
+  const filter = $("drafts-filter");
+  const keep = filter.value;
+  const docs = [...new Set(D.qa.map((r) => firstEvidence(r).doc).filter(Boolean))];
+  filter.replaceChildren(el("option", {value: "", text: "全部"}),
+    el("option", {value: "refusal", text: "拒答题"}),
+    ...docs.map((d) => el("option", {value: d, text: `答案在 ${d} 的问答题`})));
+  filter.value = keep;
+  if (filter.selectedIndex < 0) filter.value = "";
+  const want = filter.value;
+  const items = [];
+  for (const r of D.qa) {
+    const ev = firstEvidence(r);
+    if (!want || want === ev.doc) items.push(draftItem("qa", r, [r.type, r.lang, `${ev.doc} 第 ${ev.page} 页`]));
+  }
+  for (const r of D.refusal) {
+    if (!want || want === "refusal") items.push(draftItem("rf", r, [r.type, r.lang]));
+  }
+  $("drafts-list").replaceChildren(...items);
+  if (!items.length) {
+    $("drafts-list").append(el("div", {class: "hint", text: D.qa.length + D.refusal.length ? "这个筛选下没有草稿" : "没有待审的草稿"}));
+  }
+}
+
+$("drafts-filter").addEventListener("change", renderDrafts);
+$("drafts-start-qa").addEventListener("click", () => {
+  if (!D.qa.length) { toast("没有问答题草稿", true); return; }
+  if (leave("qa")) reviewDraft("qa", D.qa[0]);
+});
+$("drafts-start-rf").addEventListener("click", () => {
+  if (!D.refusal.length) { toast("没有拒答题草稿", true); return; }
+  if (leave("rf")) reviewDraft("rf", D.refusal[0]);
+});
 
 // ---- search -----------------------------------------------------------------------------------
 
@@ -860,12 +1090,13 @@ async function init() {
   fillSelect($("rf-lang"), S.labels.langs);
   fillSelect($("qa-type"), S.labels.qa_types, true);
   fillSelect($("rf-type"), S.labels.refusal_types);
-  await Promise.all(["qa", "rf", "ocr", "tb"].map(loadRecords));
+  await Promise.all([...["qa", "rf", "ocr", "tb"].map(loadRecords), loadDrafts()]);
   editQa(null);
   editRf(null);
   clearOcr();
   editTb(null);
-  openTab("qa");
+  openTab(D.qa.length + D.refusal.length ? "drafts" : "qa");
+  refreshText();
 }
 
 init().catch(fail);

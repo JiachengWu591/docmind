@@ -39,6 +39,21 @@ REFUSAL_TYPES = {
 
 PUBLIC_LICENSES = {"CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0", "public-domain"}
 
+# Who wrote a question (D-011). A record without "origin" was written by the annotator.
+ORIGINS = {
+    "self": "自己写的",
+    "claude": "Claude 起草，原样采纳",
+    "claude_edited": "Claude 起草，改过再采纳",
+}
+
+DRAFTS_DIR = "drafts"
+DRAFT_FILES = ("qa.jsonl", "refusal.jsonl")
+DRAFT_ID_PATTERNS = {
+    "qa.jsonl": re.compile(r"^dq-\d{3,}$"),
+    "refusal.jsonl": re.compile(r"^dr-\d{3,}$"),
+}
+DRAFT_ID_HINTS = {"qa.jsonl": "dq-001", "refusal.jsonl": "dr-001"}
+
 ID_PATTERNS = {
     "docs.jsonl": re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"),
     "qa.jsonl": re.compile(r"^qa-\d{3,}$"),
@@ -55,6 +70,7 @@ ID_HINTS = {
 }
 
 OCR_KINDS = {"photo", "screenshot", "scan_pdf"}
+IMAGE_KINDS = {"photo", "screenshot"}
 
 _CJK = re.compile(r"[㐀-鿿豈-﫿]")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -85,6 +101,7 @@ FIELDS: dict[str, dict[str, Spec]] = {
         "license": _OPT_STR,
         "attribution": _OPT_STR,
         "changes": _OPT_STR,
+        "shows": Spec(dict, required=False),
         "note": _NOTE,
     },
     "qa.jsonl": {
@@ -95,6 +112,7 @@ FIELDS: dict[str, dict[str, Spec]] = {
         "answer_points": Spec(list),
         "evidence": Spec(list),
         **_SOURCE,
+        "origin": _OPT_STR,
         "note": _NOTE,
     },
     "refusal.jsonl": {
@@ -103,7 +121,9 @@ FIELDS: dict[str, dict[str, Spec]] = {
         "lang": Spec(str),
         "type": Spec(str),
         "why_absent": Spec(str),
+        "searched": Spec(list, required=False),
         **_SOURCE,
+        "origin": _OPT_STR,
         "note": _NOTE,
     },
     "ocr.jsonl": {
@@ -128,6 +148,7 @@ FIELDS: dict[str, dict[str, Spec]] = {
 }
 
 EVIDENCE_FIELDS = {"doc": Spec(str), "page": Spec(int), "where": _OPT_STR}
+SHOWS_FIELDS = {"doc": Spec(str), "page": Spec(int)}
 
 
 @dataclass(frozen=True)
@@ -184,7 +205,7 @@ def check_fields(record: Record, specs: dict[str, Spec]) -> list[str]:
             continue
         value = record[name]
         if not _is(value, spec.kind):
-            want = {str: "字符串", int: "整数", list: "列表"}[spec.kind]
+            want = {str: "字符串", int: "整数", list: "列表", dict: "对象"}[spec.kind]
             messages.append(f"{name!r} 应该是{want}")
         elif (
             spec.nonempty
@@ -200,11 +221,23 @@ def _question_key(text: str) -> str:
 
 
 class _Checker:
-    def __init__(self, root: Path, *, public: bool, check_files: bool) -> None:
+    def __init__(
+        self, root: Path, *, public: bool, check_files: bool, drafts: bool = False
+    ) -> None:
         self.set = EvalSet(root)
         self.public = public
         self.check_files = check_files
+        self.drafts = drafts
         self.docs: dict[str, Record] = {}
+        self.shown_by: dict[tuple[str, int], list[str]] = {}
+
+    def path_of(self, name: str) -> Path:
+        if self.drafts and name in DRAFT_FILES:
+            return self.set.root / DRAFTS_DIR / name
+        return self.set.root / name
+
+    def label(self, name: str) -> str:
+        return f"{DRAFTS_DIR}/{name}" if self.drafts and name in DRAFT_FILES else name
 
     def report(
         self, severity: Literal["error", "warning"], name: str, line: Line | None, msg: str
@@ -213,7 +246,7 @@ class _Checker:
         if line is not None and isinstance(line.record.get("id"), str):
             rid = line.record["id"]
         number = line.number if line is not None else None
-        self.set.problems.append(Problem(severity, name, number, rid, msg))
+        self.set.problems.append(Problem(severity, self.label(name), number, rid, msg))
 
     def error(self, name: str, line: Line | None, msg: str) -> None:
         self.report("error", name, line, msg)
@@ -229,14 +262,17 @@ class _Checker:
             self.error(str(root), None, "评测集目录不存在")
             return
         for name in FILES:
-            path = root / name
+            if self.drafts and name not in (*DRAFT_FILES, "docs.jsonl"):
+                continue
+            path = self.path_of(name)
             if not path.exists():
                 continue
             lines, parse_errors, bom = read_jsonl(path)
             if bom:
                 self.warn(name, None, "文件开头有 UTF-8 BOM，已忽略；最好存成不带 BOM 的 UTF-8")
             for err in parse_errors:
-                self.set.problems.append(Problem("error", name, err.number, None, err.message))
+                problem = Problem("error", self.label(name), err.number, None, err.message)
+                self.set.problems.append(problem)
             self.set.lines[name] = lines
         if "docs.jsonl" not in self.set.lines:
             self.error("docs.jsonl", None, "缺少 docs.jsonl：每个评测集都要先登记文档")
@@ -254,8 +290,12 @@ class _Checker:
             rid = line.record.get("id")
             if not isinstance(rid, str):
                 continue
-            if not ID_PATTERNS[name].match(rid):
-                self.error(name, line, f"编号 {rid!r} 格式不对，应该像 {ID_HINTS[name]}")
+            pattern = ID_PATTERNS[name]
+            hint = ID_HINTS[name]
+            if self.drafts and name in DRAFT_ID_PATTERNS:
+                pattern, hint = DRAFT_ID_PATTERNS[name], DRAFT_ID_HINTS[name]
+            if not pattern.match(rid):
+                self.error(name, line, f"编号 {rid!r} 格式不对，应该像 {hint}")
             if rid in seen:
                 self.error(name, line, f"编号重复，第 {seen[rid]} 行已经用过")
                 continue
@@ -311,6 +351,37 @@ class _Checker:
                 self.check_doc_file(line, self.set.root / file)
         if self.check_files:
             self.unregistered(set(files))
+        self.check_shows()
+
+    def check_shows(self) -> None:
+        """`shows`: an image that is a screenshot or photo of one page of another document."""
+        name = "docs.jsonl"
+        for line in self.set.lines.get(name, []):
+            rec = line.record
+            shows = rec.get("shows")
+            if not isinstance(shows, dict) or rec.get("id") not in self.docs:
+                continue
+            msgs = check_fields(shows, SHOWS_FIELDS)
+            for msg in msgs:
+                self.error(name, line, "shows：" + msg)
+            if msgs:
+                continue
+            if rec.get("kind") not in IMAGE_KINDS:
+                self.error(name, line, "只有截图和照片能写 shows（拍的是哪份文档的第几页）")
+                continue
+            target = self.docs.get(shows["doc"])
+            if target is None or target.get("id") == rec.get("id"):
+                self.error(name, line, f"shows 引用的文档 {shows['doc']!r} 没有登记")
+                continue
+            if target.get("kind") in IMAGE_KINDS or target.get("shows") is not None:
+                self.error(name, line, "shows 要指向原文档，不能指向另一张图")
+                continue
+            pages = target.get("pages")
+            page = shows["page"]
+            if page < 1 or (isinstance(pages, int) and page > pages):
+                self.error(name, line, f"shows：文档 {shows['doc']} 没有第 {page} 页")
+                continue
+            self.shown_by.setdefault((shows["doc"], page), []).append(str(rec["id"]))
 
     def check_doc_file(self, line: Line, path: Path) -> None:
         name, rec = "docs.jsonl", line.record
@@ -371,6 +442,11 @@ class _Checker:
                 self.warn(name, line, "lang=en，但问题里有中文字符")
             if lang == "zh" and not has_cjk:
                 self.warn(name, line, "lang=zh，但问题里没有中文字符")
+        origin = rec.get("origin")
+        if isinstance(origin, str) and origin not in ORIGINS:
+            self.error(name, line, f"origin 只能是 {', '.join(ORIGINS)}")
+        if self.drafts and "origin" in rec:
+            self.error(name, line, "草稿不写 origin：采纳时由标注工具填")
         source = rec.get("source", "self")
         if isinstance(source, str) and source != "self":
             for key in ("source_license", "source_ref"):
@@ -406,10 +482,42 @@ class _Checker:
                 self.page_ref(name, line, item.get("doc"), item.get("page"), label)
             if rec.get("type") == "multi" and len(seen) < 2:
                 self.error(name, line, "type=multi 的题至少要标两处 evidence（每一处都是必需的）")
+            elif rec.get("type") != "multi":
+                self.check_shown_pages(name, line, seen)
+
+    def check_shown_pages(self, name: str, line: Line, seen: set[tuple[object, object]]) -> None:
+        """An image of a page and the page itself hold the same answer: list both (rule 3)."""
+        for doc, page in sorted(seen, key=str):
+            target = self.docs.get(doc) if isinstance(doc, str) else None
+            shows = target.get("shows") if target else None
+            if isinstance(shows, dict):
+                original = (shows.get("doc"), shows.get("page"))
+                if original not in seen:
+                    self.warn(
+                        name,
+                        line,
+                        f"{doc} 拍的是 {original[0]} 第 {original[1]} 页，答案位置也要列上那一页",
+                    )
+            if isinstance(doc, str) and isinstance(page, int):
+                for image in self.shown_by.get((doc, page), []):
+                    if (image, 1) not in seen:
+                        self.warn(
+                            name,
+                            line,
+                            f"{doc} 第 {page} 页也拍在 {image} 里；图上能看到完整答案的话，"
+                            "答案位置也要列上它",
+                        )
 
     def check_refusal(self) -> None:
-        for line in self.common("refusal.jsonl"):
-            self.check_question("refusal.jsonl", line, REFUSAL_TYPES)
+        name = "refusal.jsonl"
+        for line in self.common(name):
+            self.check_question(name, line, REFUSAL_TYPES)
+            searched = line.record.get("searched")
+            if isinstance(searched, list):
+                if any(not isinstance(k, str) or not k.strip() for k in searched):
+                    self.error(name, line, "searched 里每一条都要是非空字符串（搜过的关键词）")
+                elif not searched:
+                    self.error(name, line, "searched 不能为空：没搜过就不写这个字段")
 
     def check_ocr(self) -> None:
         name = "ocr.jsonl"
@@ -481,8 +589,9 @@ class _Checker:
         self.check_docs()
         self.check_qa()
         self.check_refusal()
-        self.check_ocr()
-        self.check_tables()
+        if not self.drafts:
+            self.check_ocr()
+            self.check_tables()
         self.cross_file()
         return self.set
 
@@ -491,6 +600,12 @@ def validate(root: Path, *, public: bool = False, check_files: bool = True) -> E
     """Load and check a set. `public` requires source and license fields on every document;
     `check_files=False` skips the document files (hashes and page counts)."""
     return _Checker(root, public=public, check_files=check_files).run()
+
+
+def validate_drafts(root: Path) -> EvalSet:
+    """Check the drafts in <set>/drafts/ (Claude's drafts waiting for review, D-011) with the
+    same rules as the set, against the set's documents. Draft ids are dq-001 and dr-001."""
+    return _Checker(root, public=False, check_files=False, drafts=True).run()
 
 
 def count(values: list[object]) -> dict[str, int]:
