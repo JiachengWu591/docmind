@@ -166,6 +166,13 @@ def test_table_checks(sample: Sample, rewrite: Rewrite) -> None:
             "rows": [["A", "<"], ["^", "B"]],
         },
         {"id": "tb-005", "doc": "d01", "pages": [1], "header_rows": 0, "rows": [["a", 1]]},
+        {
+            "id": "tb-006",
+            "doc": "d01",
+            "pages": [1],
+            "header_rows": 1,
+            "rows": [["", ""], [" ", ""]],
+        },
     ]
     rewrite(root, "tables.jsonl", files["tables.jsonl"])
     errors = messages(root)
@@ -173,6 +180,7 @@ def test_table_checks(sample: Sample, rewrite: Rewrite) -> None:
     assert any("[tb-003]" in e and "header_rows=5" in e for e in errors)
     assert any("[tb-004]" in e and "不是矩形" in e for e in errors)
     assert any("[tb-005]" in e and "二维列表" in e for e in errors)
+    assert any("[tb-006]" in e and "空的" in e for e in errors)
 
 
 def test_bom_and_crlf_are_accepted(sample: Sample) -> None:

@@ -139,6 +139,20 @@ def test_save_writes_the_set_and_the_log_has_no_question_text(
     assert client.log and all(PRIVATE_TEXT not in line and "?" not in line for line in client.log)
 
 
+def test_an_empty_page_or_table_is_not_saved(
+    client: Client, sample: tuple[Path, dict[str, Rows]]
+) -> None:
+    root, _ = sample
+    table = {"doc": "d01", "pages": [1], "header_rows": 1, "rows": [["", " "], ["", ""]]}
+    page = {"doc": "d01", "page": 1, "text": " \n"}
+    for name, record in (("tables.jsonl", table), ("ocr.jsonl", page)):
+        before = (root / name).read_bytes()
+        status, _, _ = client.request(
+            "POST", "/api/save", {"file": name, "record": record, "new": True}
+        )
+        assert status == 400 and (root / name).read_bytes() == before
+
+
 def test_register_a_new_screenshot(client: Client, sample: tuple[Path, dict[str, Rows]]) -> None:
     root, _ = sample
     (root / "docs" / "screenshots").mkdir()

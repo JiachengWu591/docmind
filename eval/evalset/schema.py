@@ -569,6 +569,9 @@ class _Checker:
                 self.error(name, line, msg)
             if problems or not rows:
                 continue
+            if not any(c.strip() for row in rows for c in row):
+                self.error(name, line, "整张表都是空的")
+                continue
             for key, limit, unit in (
                 ("header_rows", len(rows), "行"),
                 ("header_cols", len(rows[0]), "列"),

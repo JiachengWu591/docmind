@@ -545,8 +545,10 @@ function renderTbList() {
     el("span", {class: "tag", text: `${r.doc} 第 ${(r.pages || []).join(",")} 页`}),
     el("span", {class: "tag", text: `${(r.rows || []).length} 行`}),
     r.caption || ""));
-  $("tb-list").replaceChildren(...items);
-  if (!R.tb.length) $("tb-list").append(el("div", {class: "hint", text: "还没有表格"}));
+  const waiting = D.tables.map((r) => draftItem("tb", r, tableTags(r)));
+  const hint = `已标 ${R.tb.length} 张，目标 30 张` +
+    (waiting.length ? `；还有 ${waiting.length} 张初稿待核对，点一张开始` : "");
+  $("tb-list").replaceChildren(el("div", {class: "hint", text: hint}), ...waiting, ...items);
 }
 
 function editTb(record, {jump = true, asDraft = false} = {}) {
@@ -846,6 +848,7 @@ async function loadDrafts() {
   for (const name of ["ocr", "tables"]) D[name].sort((a, b) => isUnsure(b) - isUnsure(a));
   renderDrafts();
   renderOcrList();
+  renderTbList();
 }
 
 function contentOf(key, r) {
@@ -890,6 +893,7 @@ function reviewDraft(key, record) {
   if (key === "ocr") openOcr(record.doc, record.page, record);
   else EDIT[key](record, {asDraft: true});
   setDraft(key, record);
+  if (key === "tb") renderTbList(); // marks the draft under review
 }
 
 function goToDraft(key, id) {
@@ -952,10 +956,14 @@ for (const key of Object.keys(DRAFT_LIST)) {
   });
 }
 
+const tableTags = (r) => ["表格", `${r.doc} 第 ${r.pages.join(",")} 页`,
+  `${r.rows.length} 行 × ${r.rows[0].length} 列`];
+
 function draftItem(key, record, tags) {
   const problems = D.problems[record.id];
+  const isCurrent = draft[key] && draft[key].id === record.id;
   return el("div", {
-    class: "item",
+    class: "item" + (isCurrent ? " current" : ""),
     title: problems ? problems.join("\n") : null,
     onclick: () => { if (leave(key)) reviewDraft(key, record); },
   },
@@ -1000,9 +1008,7 @@ function renderDrafts() {
     if (!want || want === "ocr") items.push(draftItem("ocr", r, ["OCR", r.doc]));
   }
   for (const r of D.tables) {
-    if (!want || want === "tables") {
-      items.push(draftItem("tb", r, ["表格", `${r.doc} 第 ${r.pages.join(",")} 页`, `${r.rows.length} 行 × ${r.rows[0].length} 列`]));
-    }
+    if (!want || want === "tables") items.push(draftItem("tb", r, tableTags(r)));
   }
   for (const key of Object.keys(DRAFT_LIST)) {
     $(`drafts-start-${key}`).classList.toggle("hidden", !draftList(key).length);

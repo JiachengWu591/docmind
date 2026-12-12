@@ -245,6 +245,8 @@ class App:
         name, record, new = body.get("file"), body.get("record"), body.get("new")
         if not isinstance(name, str) or not isinstance(record, dict):
             raise ApiError(HTTPStatus.BAD_REQUEST, "要有 file 和 record")
+        if _is_blank(name, record):
+            raise ApiError(HTTPStatus.BAD_REQUEST, "内容是空的，没有保存")
         record = dict(record)
         if new:
             record.pop("origin", None)  # written here, by the annotator
@@ -400,6 +402,17 @@ class App:
             raise ApiError(HTTPStatus.BAD_REQUEST, "rows 要是字符串的二维列表")
         cells, problems = resolve(rows)
         return {"cells": [asdict(c) for c in cells], "problems": problems}
+
+
+def _is_blank(name: str, record: Record) -> bool:
+    """An OCR page or a table without any text: saved by accident from an empty form."""
+    if name == "ocr.jsonl":
+        return not str(record.get("text") or "").strip()
+    if name == "tables.jsonl":
+        rows = record.get("rows")
+        lists = [row for row in rows if isinstance(row, list)] if isinstance(rows, list) else []
+        return not any(str(c).strip() for row in lists for c in row)
+    return False
 
 
 def _tally(records: list[Record], key: str, default: str | None = None) -> dict[str, int]:
