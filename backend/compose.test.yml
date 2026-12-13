@@ -1,0 +1,18 @@
+# PostgreSQL for the backend tests, the same image as production. Data lives in memory.
+#   docker compose -f backend/compose.test.yml up -d --wait
+# Each test run creates its own database here and drops it at the end.
+name: docmind-test
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: test-only
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+    tmpfs: /var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 15

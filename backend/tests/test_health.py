@@ -1,10 +1,9 @@
-from fastapi.testclient import TestClient
+from fastapi import FastAPI
 
-from app.main import app
+from tests.conftest import new_client
 
 
-def test_health_returns_ok() -> None:
-    client = TestClient(app)
-    response = client.get("/health")
+def test_health_returns_ok(app: FastAPI) -> None:
+    response = new_client(app).get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}

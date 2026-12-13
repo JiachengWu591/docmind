@@ -11,6 +11,16 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      # Same image and port as backend/compose.test.yml.
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
+          --health-interval 2s --health-timeout 5s --health-retries 15
     defaults:
       run:
         working-directory: backend
@@ -23,7 +33,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      # Offline unit tests only; tests marked `integration` are excluded by default.
+      # No external services except the database above; tests marked `integration` are excluded.
       - run: uv run pytest -q
 
   eval:
@@ -66,13 +76,22 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     env:
-      POSTGRES_PASSWORD: ci-only-password
+      # With characters that are special in a URL: the backend has to cope with them.
+      POSTGRES_PASSWORD: ci-only/p@ss:word
+      AUTH_SECRET: ci-only-secret-that-is-long-enough
     steps:
       - uses: actions/checkout@v4
       - run: docker compose build
       - run: docker compose up -d --wait
       - run: curl --fail --silent http://127.0.0.1:8000/health
       - run: curl --fail --silent --output /dev/null http://127.0.0.1:3000/
+      - name: Create an account in the container and log in
+        run: |
+          echo ci-only-password | docker compose exec -T backend \
+            python -m app.cli create-user --email ci@example.com --password-stdin
+          curl --fail --silent --show-error --header "Origin: http://localhost:3000" \
+            --data-urlencode username=ci@example.com --data-urlencode password=ci-only-password \
+            http://127.0.0.1:8000/auth/login
       - if: failure()
         run: docker compose logs
       - if: always()

@@ -5,7 +5,12 @@ description = "docmind backend: ingestion, retrieval and answering API"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.16",
+    "asyncpg>=0.30",
     "fastapi>=0.166.0",
+    "fastapi-users[sqlalchemy]>=15.0.5,<16",
+    "pydantic-settings>=2.6",
+    "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.56.0",
 ]
 
@@ -28,9 +33,27 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "PTH"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 
+[tool.alembic]
+script_location = "%(here)s/migrations"
+prepend_sys_path = ["."]
+
+# New migrations are formatted like the rest of the code.
+[[tool.alembic.post_write_hooks]]
+name = "format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
+
 [tool.mypy]
 strict = true
-files = ["app", "tests"]
+plugins = ["pydantic.mypy"]
+files = ["app", "migrations", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

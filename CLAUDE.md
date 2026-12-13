@@ -45,6 +45,9 @@
   出现 U+FFFD 的页要改用 OCR 重新解析（DECISIONS D-003）。
 - **Windows 开发，Linux 部署**：路径用 `pathlib`，文件一律显式写 `encoding="utf-8"`；
   所有服务都在 Docker 里跑一遍再部署。
+- **后端测试要有 PostgreSQL**：先用下面的命令启动测试数据库，连不上时测试会失败，不会跳过。
+- **列路由要用 `iter_route_contexts`**：现在的 FastAPI 里，`app.routes` 看不到 `include_router` 加进来的路由。
+  `backend/tests/test_routes.py` 靠它检查每个端点的登录和空间归属，新端点会自动被查到。
 - **单元测试离线运行**：大模型和外部 API 一律用假的实现代替，只有标明为集成测试的才真的调用
   （pytest 标记 `integration`，默认不跑，要跑时用 `uv run pytest -m integration`）。
 - **前端不用 `next/font/google`**：它在构建时从 Google 下载字体，大陆服务器上会失败。用系统字体栈，
@@ -73,9 +76,13 @@
 ## 常用命令
 
 ```
-cp .env.example .env                 # 第一次：复制后填好密码（.env 不提交）
-docker compose up -d                 # 启动全部服务
+cp .env.example .env                 # 第一次：复制后填好密码和 AUTH_SECRET（.env 不提交）
+docker compose up -d                 # 启动全部服务，后端启动时自动升级数据库
+docker compose exec backend python -m app.cli create-user --admin --email <邮箱>   # 建账号，密码在提示后输入
+docker compose -f backend/compose.test.yml up -d --wait   # 后端测试用的数据库（数据在内存里）
 cd backend && uv sync && uv run pytest -q
+# 改了表结构以后：DATABASE_URL 指向测试数据库，先 uv run alembic upgrade head，
+# 再 uv run alembic revision --autogenerate -m "说明"，生成的迁移要自己看一遍
 cd backend && uv run ruff check . && uv run mypy
 cd frontend && npm install && npm run lint && npm run typecheck && npm test
 ```
