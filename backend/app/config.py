@@ -1,5 +1,6 @@
 """Settings, read from environment variables only (CLAUDE.md: no secrets in the repository)."""
 
+from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
 
@@ -44,6 +45,9 @@ class Settings(DatabaseSettings):
     # More addresses the API may be used from, separated by commas, e.g. http://127.0.0.1:8000
     # to try requests on the /docs page.
     extra_origins: str = ""
+    # Where uploaded files are kept (app/storage.py).
+    uploads_dir: Path = Path("../data/uploads")
+    max_upload_mb: int = Field(default=100, ge=1)
     # /docs and /openapi.json. The page loads scripts from a CDN, so it stays off on the server.
     api_docs: bool = False
 

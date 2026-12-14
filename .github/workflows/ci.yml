@@ -81,17 +81,30 @@ jobs:
       AUTH_SECRET: ci-only-secret-that-is-long-enough
     steps:
       - uses: actions/checkout@v4
+      # The worker's model files, 560 MB. Every file is checked against models.json either way.
+      - uses: actions/cache@v4
+        with:
+          path: models/docling
+          key: models-${{ hashFiles('scripts/models.json') }}
+      - run: >-
+          python3 scripts/download_models.py --hugging-face --dash-dirs models/docling RapidOcr
+          docling-project/docling-layout-heron docling-project/docling-models
       - run: docker compose build
       - run: docker compose up -d --wait
       - run: curl --fail --silent http://127.0.0.1:8000/health
       - run: curl --fail --silent --output /dev/null http://127.0.0.1:3000/
-      - name: Create an account in the container and log in
+      - name: Create an account, upload slides, wait until they are read
         run: |
           echo ci-only-password | docker compose exec -T backend \
             python -m app.cli create-user --email ci@example.com --password-stdin
-          curl --fail --silent --show-error --header "Origin: http://localhost:3000" \
-            --data-urlencode username=ci@example.com --data-urlencode password=ci-only-password \
-            http://127.0.0.1:8000/auth/login
+          SMOKE_PASSWORD=ci-only-password python3 scripts/smoke_upload.py \
+            ci@example.com backend/tests/data/slides.pptx
+      - name: Parser, LibreOffice and fonts inside the worker's image
+        run: >-
+          docker compose run --rm --no-deps --user root
+          --volume ./backend/tests:/app/tests:ro worker
+          sh -c "uv sync --frozen --no-install-project --extra ingest --quiet &&
+          pytest -q -m parsing -p no:cacheprovider"
       - if: failure()
         run: docker compose logs
       - if: always()

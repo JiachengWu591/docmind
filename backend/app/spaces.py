@@ -10,14 +10,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from anyio import to_thread
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, StringConstraints
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import CurrentUser
 from app.db import SessionDep
-from app.models import Membership, Role, Space, SpaceKind, User
+from app.models import Document, Membership, Role, Space, SpaceKind, User
+from app.storage import Storage
 
 router = APIRouter(prefix="/spaces", tags=["spaces"])
 
@@ -31,7 +33,7 @@ class SpaceAccess:
     role: Role
 
 
-async def _find_access(session: AsyncSession, space_id: uuid.UUID, user: User) -> SpaceAccess:
+async def find_access(session: AsyncSession, space_id: uuid.UUID, user: User) -> SpaceAccess:
     row = (
         await session.execute(
             select(Space, Membership.role)
@@ -44,9 +46,13 @@ async def _find_access(session: AsyncSession, space_id: uuid.UUID, user: User) -
     return SpaceAccess(space=row[0], user=user, role=row[1])
 
 
+async def lock_space(session: AsyncSession, space_id: uuid.UUID) -> None:
+    await session.execute(select(Space.id).where(Space.id == space_id).with_for_update())
+
+
 async def space_access(space_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> SpaceAccess:
     """Any member of the space."""
-    return await _find_access(session, space_id, user)
+    return await find_access(session, space_id, user)
 
 
 async def locked_space_access(
@@ -58,8 +64,8 @@ async def locked_space_access(
     member could leave at the moment ownership is handed to them, and the group would have no
     owner. The role is read after the lock is held, so it is the current one.
     """
-    await session.execute(select(Space.id).where(Space.id == space_id).with_for_update())
-    return await _find_access(session, space_id, user)
+    await lock_space(session, space_id)
+    return await find_access(session, space_id, user)
 
 
 async def owned_group(
@@ -135,10 +141,15 @@ async def get_space(access: AnyMember) -> SpaceOut:
 
 
 @router.delete("/{space_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def dissolve_group(access: GroupOwner, session: SessionDep) -> None:
-    """Dissolve a group. The database deletes everything that belongs to it along with it."""
+async def dissolve_group(access: GroupOwner, session: SessionDep, request: Request) -> None:
+    """Dissolve a group and delete all its documents."""
+    # Uploads lock the space too, so no document can be added after this line.
+    ids = await session.scalars(select(Document.id).where(Document.space_id == access.space.id))
+    document_ids = ids.all()
     await session.execute(delete(Space).where(Space.id == access.space.id))
     await session.commit()
+    storage: Storage = request.app.state.storage
+    await to_thread.run_sync(storage.delete, document_ids)
 
 
 @router.get("/{space_id}/members")

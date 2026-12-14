@@ -1,6 +1,6 @@
 # docmind: every service in one stack. `docker compose up -d` starts it all.
 # Secrets come from .env, which is never committed; copy .env.example to .env first.
-# P0 skeleton: database, backend and frontend. The background worker joins in P2.
+# The worker needs model files, about 560 MB, see MODELS_DIR in .env.example.
 
 services:
   db:
@@ -21,7 +21,9 @@ services:
     restart: unless-stopped
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      target: api
     environment:
       # The password goes in separately: inside a URL, characters like @ or / would break it.
       DATABASE_URL: postgresql://docmind@db:5432/docmind
@@ -30,6 +32,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
       API_DOCS: ${API_DOCS:-false}
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -40,6 +44,23 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    restart: unless-stopped
+
+  # Reads uploaded documents, one at a time.
+  worker:
+    build:
+      context: ./backend
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://docmind@db:5432/docmind
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - uploads:/data/uploads
+      - ${MODELS_DIR:-./models/docling}:/models:ro
+    depends_on:
+      # The backend has brought the database up to date by then.
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -55,3 +76,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:

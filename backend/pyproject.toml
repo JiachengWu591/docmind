@@ -9,18 +9,41 @@ dependencies = [
     "asyncpg>=0.30",
     "fastapi>=0.166.0",
     "fastapi-users[sqlalchemy]>=15.0.5,<16",
+    "pgvector>=0.4",
     "pydantic-settings>=2.6",
     "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.56.0",
 ]
 
+[project.optional-dependencies]
+# The background worker (ingest/); the API does not need them. Only the parts of Docling that
+# read PDF. Pinned to one minor version: an upgrade has to go through the parsing metrics again.
+ingest = [
+    "docling-slim[convert-core,feat-ocr-rapidocr,format-pdf,models-local]>=2.157,<2.158",
+    "torch>=2.14",
+    "torchvision",
+]
+
 [dependency-groups]
 dev = [
+    # To test ingest/ without the parser and its models: Docling's document types, and pdfium.
+    "docling-core>=2.110",
+    "pypdfium2>=5.0",
     "httpx2>=2.18.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.uv.sources]
+# PyPI's Linux wheels of torch bring several GB of CUDA libraries; the server has no GPU.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 line-length = 100
@@ -53,12 +76,26 @@ options = "check --fix REVISION_SCRIPT_FILENAME"
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "migrations", "tests"]
+files = ["app", "ingest", "migrations", "tests"]
+
+[[tool.mypy.overrides]]
+# Treated as untyped even when installed: CI checks the code without the `ingest` extra.
+module = ["docling.*", "rapidocr.*", "pypdfium2.*", "pgvector.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["docling_core.*"]
+implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# Unit tests run offline. Tests that call real LLMs or external APIs are marked
-# `integration` and only run when asked for: uv run pytest -m integration
-addopts = "-m 'not integration'"
-markers = ["integration: calls real external services; excluded by default"]
+# Unit tests run offline. Two kinds of tests only run when asked for:
+#   uv run pytest -m integration    calls real LLMs or external APIs
+#   uv run pytest -m parsing        real parser, LibreOffice and models, see tests/test_parsing.py
+addopts = "-m 'not integration and not parsing'"
+markers = [
+    "integration: calls real external services; excluded by default",
+    "parsing: needs the ingest extra, LibreOffice and the model files; excluded by default",
+]

@@ -55,6 +55,8 @@
 - D-015 数据库迁移、数据库驱动和后台任务队列：**已定**，Alembic、asyncpg、用一张 Postgres 表做队列（你 2026-12-13 同意，
   见下方 D-015）
 - D-016 账号和空间的具体做法：D-008、D-009 没写到的细节，**已定**（你 2026-12-13 同意，见下方 D-016）
+- D-017 入库流水线的具体做法（取代 D-003 第 2 条的"乱码页整页 OCR"）：**已定**（你 2026-12-14 同意，
+  见下方 D-017）
 
 ---
 
@@ -127,6 +129,9 @@
 | P1 评测集工具（`eval/`，只在开发和 CI 里用） | pytest、ruff、mypy，以及间接带进来的 pluggy、iniconfig、pygments、colorama、packaging、pathspec、librt、ast-serialize、mypy-extensions、typing-extensions | MIT、MIT、MIT；MIT、MIT、BSD-2、BSD-3、Apache-2.0 或 BSD-2、MPL-2.0、MIT、MIT、MIT、PSF-2.0 | 可用，已加入（2026-12-11 按安装包的元数据查） |
 | 认证（P2 用，D-008） | fastapi-users 15.0.5、fastapi-users-db-sqlalchemy 7.0.0，以及间接带进来的 pwdlib、argon2-cffi、bcrypt、PyJWT、cryptography、python-multipart、makefun、email-validator、dnspython、greenlet、cffi、pycparser | MIT、MIT；MIT、MIT、Apache-2.0、MIT、Apache-2.0 或 BSD-3、Apache-2.0、BSD-3、Unlicense、ISC、MIT 加 PSF-2.0、MIT-0、BSD-3 | 可用，P2 加入后端（2026-12-12 按安装包的元数据查） |
 | 数据库（P2 用，D-015） | SQLAlchemy 2.0.59、asyncpg 0.32.0、alembic 1.20.1，以及间接带进来的 Mako、MarkupSafe | MIT、Apache-2.0、MIT；MIT、BSD-3 | 可用，已加入后端（2026-12-13 按安装包的元数据查） |
+| 入库（P2 用，D-017，只进 worker 镜像） | docling-slim 2.157（含 docling-core、docling-parse、docling-ibm-models）、rapidocr 3.10、torch 2.15（CPU 版）、torchvision、transformers、opencv-python-headless、scipy 等，Linux 镜像里共 109 个包 | MIT、Apache-2.0、BSD 等；没有 GPL / LGPL / AGPL | 可用，已加入（2026-12-14 在镜像里按安装包的元数据逐个查） |
+| 入库（P2 用，只进 worker 镜像） | LibreOffice Impress（Debian 包，外部程序）；字体 Noto CJK、Liberation、Carlito、Caladea | MPL-2.0，含少量其他许可证的组件；字体是 OFL-1.1（Caladea 另有 Apache-2.0）。Debian 的打包脚本是 GPL，只在镜像里用，不随本项目代码分发 | 可用，已加入 |
+| 向量列（P2 用） | pgvector 0.5（Python 包，带 numpy） | MIT（numpy 是 BSD-3） | 可用，已加入后端 |
 | 配置（P2 用） | pydantic-settings 2.16.4（间接带进来的 python-dotenv 骨架里已经有） | MIT（python-dotenv 是 BSD-3） | 可用，已加入后端（2026-12-13 按安装包的元数据查） |
 
 ---
@@ -455,3 +460,42 @@ D-008、D-009 没写到、P2 第一段实现时提出的。
     能在 14 天内冒用还没过期的登录。P5 做备份时要加密。
 - 依据：`backend/app/`、`backend/tests/`
 - 状态：已定（项目所有者，2026-12-13，原话「都同意」）
+
+## D-017  入库流水线的具体做法（2026-12-14）
+
+P2 第二段实现时定的。第 1 条改了 D-003 第 2 条，其他是 D-003、D-009、D-015 没写到的。
+
+- 决定（解析）：
+  1. **乱码符号改为逐个裁出来识别，取代 D-003 第 2 条的"整页 OCR"。** D-003 要求验证整页 OCR 能不能认回
+     P0 丢掉的 ✓/✗，结果是**不能**：d06 第 16 页的 24 个符号，整页 OCR 后大多直接消失，还混进乱字，比留着
+     "�"更糟，因为看不出丢了。把每个符号单独裁出来，只用 OCR 的识别模型认，24 个全对（对着原图逐个看过）。
+     只有整页的文字层都坏了（Docling 自带的判断），才整页 OCR。还认不出的留着"�"，并在这一页标出来。
+  2. **统一的坐标系**：屏幕上看到的那一页（裁剪、旋转之后），单位是点，原点在左下角。页码从 1 开始。换算只在
+     `backend/app/geometry.py` 一处做。Docling 给的就是这个坐标，旋转页、裁剪页都实测过。
+  3. **扫描页**：一页的文字层不到 20 个字、而且图片盖住一半以上，就整页 OCR。其他页只对图片做 OCR。
+  4. **跨页的段落和表格**：Docling 会合并英文段落，但不会合并中文段落和表格，自己补了规则（没写完的句子、
+     同一栏、表格列数和宽度一样）。**横版页面（幻灯片）一律不合并段落**，因为 Docling 在课件上合错了两处。
+  5. **图片转 PDF**：一个像素都不丢；手机照片按拍摄方向摆正。
+  6. **PPTX**：隐藏的幻灯片也转出来，否则后面的页码全部对不上；转出的页数和幻灯片张数不一致就算失败。演讲者备注
+     **不入库**（转出的 PDF 里没有备注，没法高亮）。LibreOffice 关掉宏，也不许访问文件里写的外部地址，
+     免得有人用一份 PPTX 让服务器去访问内网。实测带外链图片的 PPTX 没有发出请求（这个版本默认就不发，
+     设置是再加一道保险）。
+- 决定（切块，P3 可以在 dev 上再调）：
+  1. 遇到标题、换页、超过 800 字就切，段落中间不切；标题跟着它下面的内容走。Docling 在中文折行处塞的空格
+     （"迁就 训练集"）去掉，否则断开的词搜不到。
+  2. 表格整张一块，带表题和行列结构；图片一块，带图题、图里的字，以后加上描述。图题、表题的位置也存，高亮时
+     一起亮。同一块区域被同时判成图和表时，只留表。
+  3. 页码不要；重复的页眉页脚只留第一次。
+- 决定（上传和任务）：
+  1. 接受 PDF、PPTX、PNG、JPEG，按文件内容判断，不看扩展名。旧的 `.ppt` 不行。
+  2. 一份最大 **100 MB、500 页**，处理最多 2 小时。**没有限制一个空间总共能传多少。**
+  3. 同一份文件在同一个空间传第二次会被拒绝，并告诉你已有的是哪份。
+  4. 后台进程中途死掉，任务 2 分钟后自动重来；同一份文件连续 3 次弄死进程就标为失败。其他错误不重试，
+     删掉重传即可。
+  5. 一份文件的原文件、转换出的 PDF 都在自己的文件夹里，文件夹用编号命名，不用文件名。删除时先删数据库再删
+     文件夹；万一没删掉，后台每小时清理一次（只清一天以前的）。
+- 决定（依赖和镜像）：
+  1. 用 `docling-slim` 而不是 `docling`，只装读 PDF 需要的部分。版本锁在 2.157.x，升级要重跑解析指标。
+  2. 后端分成两个镜像：`api` 和 `worker`。模型文件不放进镜像，用 `MODELS_DIR` 挂载，约 560 MB。
+- 依据：docs/reports/P2.md §2
+- 状态：已定（项目所有者，2026-12-14，看过第二段报告后的原话「同意，提交推送」）

@@ -7,9 +7,10 @@ from fastapi import FastAPI
 from sqlalchemy import Pool
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app import auth, spaces
+from app import auth, documents, spaces
 from app.config import Settings
 from app.origin import OriginCheck
+from app.storage import Storage
 
 
 def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = None) -> FastAPI:
@@ -19,6 +20,7 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        app.state.storage.prepare()
         yield
         await engine.dispose()
 
@@ -30,6 +32,7 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
         redoc_url=None,
     )
     app.state.settings = settings
+    app.state.storage = Storage(settings.uploads_dir)
     app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
     app.add_middleware(OriginCheck, allowed=settings.allowed_origins)
 
@@ -44,4 +47,5 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
 
     app.include_router(auth.router)
     app.include_router(spaces.router)
+    app.include_router(documents.router)
     return app

@@ -230,5 +230,30 @@
     "sha256": "c892e73474ad722be16c007c92303bbfba87371a223e91eceafdb02e6e1110de"
    }
   }
+ },
+ "RapidOcr": {
+  "source": "RapidOCR 3.10, default_models.yaml (its sha256; the dictionary has none there)",
+  "files": {
+   "PP-OCRv6_det_small.pth": {
+    "size": 10248727,
+    "sha256": "fbdc74c97ea7b770ab22cbdc1bba01a52bdf1975efcf3442057356d622b05d54",
+    "url": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/torch/PP-OCRv6/det/PP-OCRv6_det_small.pth"
+   },
+   "PP-OCRv6_rec_small.pth": {
+    "size": 21326017,
+    "sha256": "0107b2ad694ccc9b1db7cf9ed3ffbc93d1795d9e08d9cf823127243a87bce516",
+    "url": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/torch/PP-OCRv6/rec/PP-OCRv6_rec_small.pth"
+   },
+   "ch_ppocr_mobile_v2.0_cls_mobile.pth": {
+    "size": 588638,
+    "sha256": "bfe13860824b3365c0c7f7ccfcddc8ff11645c60051739ff18bc9913f60c98e1",
+    "url": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/torch/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.pth"
+   },
+   "ppocrv6_dict.txt": {
+    "size": 74947,
+    "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+    "url": "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/paddle/PP-OCRv6/rec/PP-OCRv6_rec_small/ppocrv6_dict.txt"
+   }
+  }
  }
 }

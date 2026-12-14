@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from alembic import context
 from fastapi_users_db_sqlalchemy.generics import GUID, TIMESTAMPAware
+from pgvector.sqlalchemy import SPARSEVEC, Vector
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -15,12 +16,16 @@ from app.db import Base
 target_metadata = Base.metadata
 
 
-def render_item(kind: str, item: Any, _: Any) -> str | Literal[False]:
-    """Write the column types of fastapi-users as the plain types they are in PostgreSQL."""
+def render_item(kind: str, item: Any, autogen: Any) -> str | Literal[False]:
+    """How to write the column types of fastapi-users and pgvector in a migration."""
     if kind == "type" and isinstance(item, GUID):
         return "sa.Uuid()"
     if kind == "type" and isinstance(item, TIMESTAMPAware):
         return "sa.DateTime(timezone=True)"
+    if kind == "type" and isinstance(item, Vector | SPARSEVEC):
+        name = type(item).__name__
+        autogen.imports.add(f"from pgvector.sqlalchemy import {name}")
+        return f"{name}({item.dim})"
     return False
 
 

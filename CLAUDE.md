@@ -34,7 +34,7 @@
 ## 已知的坑
 
 - **中文关键词检索**：Postgres 自带的全文检索不会切中文，要么加中文分词，要么用 bge-m3 的稀疏向量。
-- **坐标系**：PDF 的坐标原点在左下角，图片和网页的在左上角。高亮框的坐标换算要写测试。一个文本块可能
+- **坐标系**：PDF 的坐标原点在左下角，图片和网页的在左上角。统一的定义和换算只在 `backend/app/geometry.py`。一个文本块可能
   跨页，坐标存成（页码, 坐标框）的列表；PPTX 和图片的坐标都按入库时转换出的 PDF 算。
 - **LibreOffice 转 PPTX**：Docker 镜像里要装中文字体（例如 Noto CJK），否则转出来的中文是方框；换字体
   或升级 LibreOffice 之后要重新抽查转换效果。
@@ -42,7 +42,9 @@
 - **Docling 关掉公式识别后会丢公式**：公式区域整块变成 `<!-- formula-not-decoded -->`，文字版 PDF 也一样。
   原文在公式对象的 `orig` 字段里，输出文本块时要用它（P0 报告 §3.2）。
 - **PDF 文字层可能有乱码**：字体没有 Unicode 映射的符号会抽成 U+FFFD（"�"），P0 里一张表的 ✓/✗ 全丢了。
-  出现 U+FFFD 的页要改用 OCR 重新解析（DECISIONS D-003）。
+  整页 OCR 认不回来，要把符号逐个裁出来识别（`backend/ingest/parser.py`，DECISIONS D-017）。
+- **Docling 会把中文折行处接上空格**，也不会合并跨页的中文段落和表格；课件上又会把上一张的句子误接到下一张。
+  `backend/ingest/docling_doc.py` 和 `join.py` 里都处理了，升级 Docling 后要重跑 `-m parsing` 的测试。
 - **Windows 开发，Linux 部署**：路径用 `pathlib`，文件一律显式写 `encoding="utf-8"`；
   所有服务都在 Docker 里跑一遍再部署。
 - **后端测试要有 PostgreSQL**：先用下面的命令启动测试数据库，连不上时测试会失败，不会跳过。
@@ -66,9 +68,9 @@
 - **飞桨、Docling 在 Windows 上的坑**（缺 cuDNN、默认缓存在 C 盘、公式模型要 triton、Hugging Face
   下载卡住）见 `experiments/p0_parsing/README.md`。
 - **LibreOffice** 装在 `E:\LibreOffice`（`E:/LibreOffice/program/soffice.exe`），不在默认的 C 盘路径。
-- **C 盘空间紧**：本机 C 盘只剩约 25 GB。模型缓存（`HF_HOME`）、uv 缓存、Docker 镜像都放 E 盘。
-  Docker Desktop 的磁盘目前还在 C 盘（`%LOCALAPPDATA%\Docker\wsl`），等你在 Docker Desktop 设置里搬到 E 盘；
-  搬之前别拉大镜像。
+- **C 盘空间紧**：本机 C 盘只剩约 33 GB。模型缓存（`HF_HOME`）、uv 缓存、Docker 镜像都放 E 盘。
+  Docker Desktop 的磁盘 2026-12-14 已搬到 `E:\Docker\DockerDesktopWSL`，可以拉、可以构建大镜像。里面还有
+  别的项目的容器和数据卷（`skypath`），不要用 `docker system prune` 之类的命令清理。
 - **Docker Hub 拉镜像偶尔超时**（本机经代理跨境）：`docker compose up` 报 `timeout awaiting response headers`
   时，单独 `docker pull <镜像>` 重试，已下载的层不会重下。本机构建前端时加
   `--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。
@@ -84,5 +86,8 @@ cd backend && uv sync && uv run pytest -q
 # 改了表结构以后：DATABASE_URL 指向测试数据库，先 uv run alembic upgrade head，
 # 再 uv run alembic revision --autogenerate -m "说明"，生成的迁移要自己看一遍
 cd backend && uv run ruff check . && uv run mypy
+# 真的解析器、LibreOffice 和模型（约 2 分钟）：先设 MODELS_DIR=E:/models/docling、
+# SOFFICE=E:/LibreOffice/program/soffice.exe，再 uv run --extra ingest pytest -m parsing
+# 把整个评测集入库并检查有没有漏字、位置对不对：见 eval/tools/ingest_set.py 开头
 cd frontend && npm install && npm run lint && npm run typecheck && npm test
 ```

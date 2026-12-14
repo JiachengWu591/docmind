@@ -1,0 +1,74 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 797 >>
+stream
+0.8 w
+90 690 m 500 690 l S
+90 662 m 500 662 l S
+90 570 m 500 570 l S
+BT /F1 13 Tf 110 671 Td (Method) Tj ET
+BT /F1 13 Tf 220 671 Td (Layout) Tj ET
+BT /F1 13 Tf 320 671 Td (Tables) Tj ET
+BT /F1 13 Tf 420 671 Td (Score) Tj ET
+BT /F1 13 Tf 110 643 Td (First) Tj ET
+BT /F2 13 Tf 232 643 Td (%) Tj ET
+BT /F2 13 Tf 332 643 Td (!) Tj ET
+BT /F1 13 Tf 420 643 Td (71.4) Tj ET
+BT /F1 13 Tf 110 615 Td (Second) Tj ET
+BT /F2 13 Tf 232 615 Td (!) Tj ET
+BT /F2 13 Tf 332 615 Td (%) Tj ET
+BT /F1 13 Tf 420 615 Td (78.9) Tj ET
+BT /F1 13 Tf 110 587 Td (Third) Tj ET
+BT /F2 13 Tf 232 587 Td (%) Tj ET
+BT /F2 13 Tf 332 587 Td (%) Tj ET
+BT /F1 13 Tf 420 587 Td (83.2) Tj ET
+BT /F1 13 Tf 90 740 Td (The table below compares three methods.) Tj ET
+BT /F1 11 Tf 150 548 Td (Table 1: Which method needs which model.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type3 /Name /F2 /FontBBox [0 0 800 700] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 33 /LastChar 37 /Widths [700 0 0 0 800] /Encoding << /Type /Encoding /Differences [33 /g33 37 /g37] >> /CharProcs << /g33 7 0 R /g37 8 0 R >> /Resources << >> >>
+endobj
+7 0 obj
+<< /Length 71 >>
+stream
+700 0 0 0 700 700 d1
+90 w 1 J 120 60 m 580 640 l S 560 60 m 140 640 l S
+endstream
+endobj
+8 0 obj
+<< /Length 64 >>
+stream
+800 0 0 0 800 700 d1
+80 w 1 J 1 j 100 330 m 290 70 l 720 660 l S
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000001105 00000 n 
+0000001202 00000 n 
+0000001489 00000 n 
+0000001610 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1724
+%%EOF

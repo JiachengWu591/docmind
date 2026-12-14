@@ -1,15 +1,16 @@
 """Download the local models listed in scripts/models.json and verify them.
 
-Files come from ModelScope, which is much faster than Hugging Face from mainland China,
-and every large file is checked against the sha256 Hugging Face publishes for it
+Files come from ModelScope, which is much faster than Hugging Face from mainland China
+(outside it, e.g. in CI, use --hugging-face), and every large file is checked against the sha256 Hugging Face publishes for it
 (recorded in models.json together with the Hugging Face revision). A file whose hash
 does not match is deleted and the script exits with an error.
 
 Usage:
     python scripts/download_models.py E:/models            # all models
     python scripts/download_models.py E:/models BAAI/bge-m3
-    # Docling expects <dir>/<org>--<name>/ folders:
-    python scripts/download_models.py --dash-dirs E:/models/docling docling-project/docling-models
+    # What the ingestion worker needs. Docling expects <dir>/<org>--<name>/ folders:
+    python scripts/download_models.py --dash-dirs E:/models/docling RapidOcr \\
+        docling-project/docling-layout-heron docling-project/docling-models
 
 Downloads resume after an interruption. Standard library only.
 """
@@ -25,6 +26,7 @@ from pathlib import Path
 
 MANIFEST = Path(__file__).with_name("models.json")
 MODELSCOPE = "https://www.modelscope.cn/models/{repo}/resolve/master/{path}"
+HUGGING_FACE = "https://huggingface.co/{repo}/resolve/{revision}/{path}"
 CHUNK = 1 << 20
 # ModelScope is in mainland China: go direct, not through any configured proxy.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -70,14 +72,17 @@ def download(url: str, dest: Path, size: int) -> None:
 def main() -> None:
     args = sys.argv[1:]
     dash_dirs = "--dash-dirs" in args
-    args = [a for a in args if a != "--dash-dirs"]
+    source = HUGGING_FACE if "--hugging-face" in args else MODELSCOPE
+    args = [a for a in args if a not in ("--dash-dirs", "--hugging-face")]
     if not args:
         raise SystemExit(__doc__)
     root = Path(args[0])
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     repos = args[1:] or list(manifest)
     for repo in repos:
-        print(f"== {repo} (Hugging Face revision {manifest[repo]['hf_revision'][:12]})", flush=True)
+        entry = manifest[repo]
+        origin = entry.get("source") or f"Hugging Face revision {entry['hf_revision'][:12]}"
+        print(f"== {repo} ({origin})", flush=True)
         repo_dir = root / (repo.replace("/", "--") if dash_dirs else repo)
         for rel, meta in manifest[repo]["files"].items():
             dest = repo_dir / rel
@@ -86,10 +91,12 @@ def main() -> None:
                 print(f"  ok (already there) {rel}", flush=True)
                 continue
             print(f"  downloading {rel} ({meta['size'] / 1e6:.1f} MB)", flush=True)
-            download(MODELSCOPE.format(repo=repo, path=rel), dest, meta["size"])
+            revision = entry.get("hf_revision")
+            url = meta.get("url") or source.format(repo=repo, revision=revision, path=rel)
+            download(url, dest, meta["size"])
             if meta["sha256"] is not None and sha256_of(dest) != meta["sha256"]:
                 dest.unlink()
-                raise SystemExit(f"{dest}: sha256 does not match Hugging Face; file deleted")
+                raise SystemExit(f"{dest}: sha256 does not match models.json; file deleted")
             print(f"  ok {rel}" + (" (sha256 verified)" if meta["sha256"] else ""), flush=True)
     print("all models downloaded and verified", flush=True)
 

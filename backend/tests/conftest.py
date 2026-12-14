@@ -6,17 +6,20 @@ Start the server first: docker compose -f backend/compose.test.yml up -d --wait
 import asyncio
 import itertools
 import os
+import shutil
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from pydantic import SecretStr
 from sqlalchemy import NullPool, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -26,6 +29,7 @@ from app.config import Settings
 from app.db import Base
 from app.main import create_app
 from app.models import User
+from app.storage import Storage
 
 TEST_SERVER = os.environ.get(
     "TEST_DATABASE_URL", "postgresql://postgres:test-only@127.0.0.1:55432/postgres"
@@ -36,13 +40,15 @@ PASSWORD = "correct horse battery"  # noqa: S105
 type InSession = Callable[[Callable[[AsyncSession], Awaitable[object]]], object]
 
 
-def make_settings(database_url: str = TEST_SERVER) -> Settings:
+def make_settings(database_url: str = TEST_SERVER, uploads_dir: Path = Path()) -> Settings:
     return Settings(
         database_url=SecretStr(database_url),
         auth_secret=SecretStr("test-secret-" * 4),
         public_url=PUBLIC_URL,
         extra_origins="",
         api_docs=False,
+        uploads_dir=uploads_dir,
+        max_upload_mb=1,
     )
 
 
@@ -93,8 +99,8 @@ def database_url() -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def settings(database_url: str) -> Settings:
-    return make_settings(database_url)
+def settings(database_url: str, tmp_path_factory: pytest.TempPathFactory) -> Settings:
+    return make_settings(database_url, tmp_path_factory.mktemp("uploads"))
 
 
 @pytest.fixture(scope="session")
@@ -122,9 +128,13 @@ def in_session(settings: Settings) -> InSession:
 
 @pytest.fixture
 def app(shared_app: FastAPI, in_session: InSession) -> FastAPI:
-    """The app on an empty database."""
+    """The app on an empty database, with an empty uploads folder."""
     tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
     in_session(lambda session: session.execute(text(f"TRUNCATE {tables}")))
+    storage: Storage = shared_app.state.storage
+    for folder in (storage.documents, storage.incoming):
+        shutil.rmtree(folder, ignore_errors=True)
+    storage.prepare()
     return shared_app
 
 
@@ -152,6 +162,13 @@ class Person:
             added = self.client.post(f"/spaces/{space_id}/members", json={"email": member.email})
             assert added.status_code == 201, added.text
         return space_id
+
+    def upload(self, space_id: str, content: bytes, name: str = "lecture.pdf") -> Response:
+        return self.client.post(
+            f"/spaces/{space_id}/documents",
+            content=content,
+            headers={"X-Filename": quote(name), "Content-Type": "application/octet-stream"},
+        )
 
 
 type NewPerson = Callable[..., Person]
