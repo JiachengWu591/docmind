@@ -1,12 +1,12 @@
 """One document from its uploaded file to the pages and chunks that get stored."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
 from app.models import FailureReason, FileKind, PageProblem, PageStatus
-from ingest.blocks import Parsed, ParsedPage
+from ingest.blocks import Block, Parsed, ParsedPage
 from ingest.chunk import ChunkDraft, build_chunks
 from ingest.convert import IngestError, PageSize, page_sizes, to_pdf
 from ingest.describe import Describer, describe_figures
@@ -27,6 +27,8 @@ class PageResult:
 class Ingested:
     pages: tuple[PageResult, ...]
     chunks: tuple[ChunkDraft, ...]
+    # What the chunks were made of. Not stored; the metrics compare this with the annotations.
+    blocks: tuple[Block, ...] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -57,13 +59,14 @@ class Pipeline:
         for number, problem in not_described.items():
             page = pages[number]
             pages[number] = replace(page, problems=page.problems | {problem})
-        chunks = tuple(build_chunks(blocks))
+        slides = {page.page for page in pages.values() if page.width > page.height}
+        chunks = tuple(build_chunks(blocks, slides))
 
         with_text = {region.page for chunk in chunks for region in chunk.regions}
         results = tuple(
             PageResult(page=page, status=_status(page, with_text)) for page in pages.values()
         )
-        return Ingested(pages=results, chunks=chunks)
+        return Ingested(pages=results, chunks=chunks, blocks=tuple(blocks))
 
 
 def _status(page: ParsedPage, with_text: set[int]) -> PageStatus:

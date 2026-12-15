@@ -54,6 +54,9 @@ services:
     environment:
       DATABASE_URL: postgresql://docmind@db:5432/docmind
       PGPASSWORD: ${POSTGRES_PASSWORD}
+      FIGURE_SERVICE: ${FIGURE_SERVICE:-}
+      DOCMIND_DEEPSEEK_API_KEY: ${DOCMIND_DEEPSEEK_API_KEY:-}
+      DOCMIND_DASHSCOPE_API_KEY: ${DOCMIND_DASHSCOPE_API_KEY:-}
     volumes:
       - uploads:/data/uploads
       - ${MODELS_DIR:-./models/docling}:/models:ro

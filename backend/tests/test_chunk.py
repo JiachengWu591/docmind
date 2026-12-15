@@ -1,5 +1,7 @@
 """How blocks become chunks."""
 
+from dataclasses import replace
+
 import pytest
 
 from app.geometry import Region
@@ -103,12 +105,36 @@ def test_a_heading_goes_with_the_figure_below_it() -> None:
         (region(1, 5),),
         caption="图 1",
         caption_regions=(region(1, 9),),
-        description="一棵树",
     )
     [chunk] = build_chunks([heading("决策树"), figure])
     assert chunk.kind is ChunkKind.FIGURE
-    assert (chunk.text, chunk.heading) == ("决策树\n图 1\n一棵树\n轴", None)
+    assert (chunk.text, chunk.heading) == ("决策树\n图 1\n轴", None)
+    assert chunk.description is None
     assert chunk.regions == (region(1), region(1, 5), region(1, 9))
+
+
+def test_a_description_stays_apart_from_the_words_of_the_document() -> None:
+    figure = Block(
+        BlockKind.FIGURE, "轴", (region(1, 5),), caption="图 1", caption_regions=(region(1, 9),)
+    )
+    described = replace(figure, description="一棵树")
+    around = [heading("决策树"), block("前文"), figure, block("后文")]
+    without = build_chunks(around)
+    chunks = build_chunks([described if b is figure else b for b in around])
+
+    assert [chunk.description for chunk in chunks] == [None, "一棵树", None]
+    # Nothing else changes: the same words, and the same places to cite.
+    assert [replace(chunk, description=None) for chunk in chunks] == without
+    assert chunks[1].text == "图 1\n轴"
+    assert chunks[1].regions == (region(1, 5), region(1, 9))
+
+
+def test_a_described_picture_without_words_can_be_cited() -> None:
+    picture = Block(BlockKind.FIGURE, "", (region(1, 5),), description="一棵树")
+    [alone] = build_chunks([picture])
+    assert (alone.text, alone.description, alone.regions) == ("", "一棵树", (region(1, 5),))
+    [titled] = build_chunks([heading("决策树"), picture])
+    assert (titled.text, titled.description) == ("决策树", "一棵树")
 
 
 def test_a_figure_without_words_makes_no_chunk() -> None:
@@ -152,3 +178,33 @@ def test_headers_and_footers_are_kept_once() -> None:
         "正文 2",
         "正文 3",
     ]
+
+
+def test_a_slide_does_not_share_a_chunk_with_the_next_one() -> None:
+    """A heading alone on its page joins the text of the next page, but not between slides."""
+    blocks = [heading("第一章"), block("正文", page=2)]
+    assert [chunk.text for chunk in build_chunks(blocks)] == ["第一章\n正文"]
+    assert [chunk.text for chunk in build_chunks(blocks, slides={1, 2})] == ["第一章", "正文"]
+
+
+def at(text: str, top: float, kind: BlockKind = BlockKind.PARAGRAPH, page: int = 1) -> Block:
+    return Block(kind, text, (Region(page=page, x0=0, y0=top - 20, x1=100, y1=top),))
+
+
+def test_the_title_of_a_slide_comes_first() -> None:
+    """Docling sometimes lists it last."""
+    blocks = [
+        at("第一步", 300),
+        at("细节", 270),
+        at("标题", 380, BlockKind.HEADING),
+        at("下一张", 380, BlockKind.HEADING, page=2),
+        at("内容", 300, page=2),
+    ]
+    assert [chunk.text for chunk in build_chunks(blocks, slides={1, 2})] == [
+        "标题\n第一步\n细节",
+        "下一张\n内容",
+    ]
+    # Not on a page of a report, and not a heading that has something above it.
+    assert build_chunks(blocks)[0].text == "第一步\n细节"
+    middle = [at("上面", 380), at("下面", 200), at("小标题", 300, BlockKind.HEADING)]
+    assert build_chunks(middle, slides={1})[0].text == "上面\n下面"

@@ -66,7 +66,11 @@ class _Part:
 
 
 class DoclingParser:
-    def __init__(self, models: Path, threads: int) -> None:
+    def __init__(
+        self, models: Path, threads: int, *, ocr: bool = True, tables: bool = True
+    ) -> None:
+        """`ocr` and `tables` are only ever off to measure what they are worth (P2 report)."""
+        self._ocr, self._tables = ocr, tables
         self._ocr_models = models / "RapidOcr"
         layout = models / "docling-project--docling-layout-heron"
         for needed in (self._ocr_models, layout):
@@ -139,7 +143,7 @@ class DoclingParser:
     def _converter(self, models: Path, threads: int, scanned: bool) -> DocumentConverter:
         options = PdfPipelineOptions(
             artifacts_path=models,
-            do_ocr=True,
+            do_ocr=self._ocr,
             ocr_options=RapidOcrOptions(
                 lang=["ch"],
                 backend="torch",
@@ -147,7 +151,7 @@ class DoclingParser:
                 # A page whose text layer is broken throughout is read with OCR instead.
                 replace_broken_text_layer=True,
             ),
-            do_table_structure=True,
+            do_table_structure=self._tables,
             # 36-245 s per page on a CPU. The formula's characters are kept all the same.
             do_formula_enrichment=False,
             document_timeout=SECONDS_PER_PART,
@@ -155,7 +159,11 @@ class DoclingParser:
                 device=AcceleratorDevice.CPU, num_threads=threads
             ),
         )
-        backend = _repairing_backend(self._read_symbols)
+        backend = (
+            _repairing_backend(self._read_symbols)
+            if self._ocr
+            else ThreadedDoclingParseDocumentBackend
+        )
         return DocumentConverter(
             allowed_formats=[InputFormat.PDF],
             format_options={

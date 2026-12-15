@@ -13,15 +13,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import Field
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from pydantic import Field, SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.budget import Ledger, Usage, check_budget, record_usage
 from app.config import DatabaseSettings
 from app.models import FailureReason, FileKind
 from app.storage import Storage
 from ingest.convert import IngestError
 from ingest.pipeline import Pipeline
 from ingest.queue import LEASE, Job, Queue
+from ingest.vision import SERVICES, VisionDescriber
 
 log = logging.getLogger("docmind.worker")
 
@@ -39,8 +41,37 @@ class WorkerSettings(DatabaseSettings):
     # The cores of the server (DECISIONS D-005).
     threads: int = Field(default=4, ge=1)
     max_pages: int = Field(default=500, ge=1)
+    # Which service describes pictures, see SERVICES in ingest/vision.py. Empty: none does, and
+    # pages with pictures are marked. The key belongs to that service.
+    figure_service: str = ""
+    docmind_deepseek_api_key: SecretStr = SecretStr("")
+    docmind_dashscope_api_key: SecretStr = SecretStr("")
     # One document, all in all. 500 scanned pages take about 40 minutes.
     max_minutes: int = Field(default=120, ge=1)
+
+
+@dataclass(frozen=True)
+class DatabaseLedger:
+    """Lets the parsing thread, which is not asynchronous, use the database of the event loop."""
+
+    sessions: async_sessionmaker[AsyncSession]
+    loop: asyncio.AbstractEventLoop
+
+    def check(self) -> None:
+        asyncio.run_coroutine_threadsafe(check_budget(self.sessions), self.loop).result(30)
+
+    def record(self, usage: Usage) -> None:
+        asyncio.run_coroutine_threadsafe(record_usage(self.sessions, usage), self.loop).result(30)
+
+
+def make_describer(settings: WorkerSettings, ledger: Ledger) -> VisionDescriber | None:
+    if not settings.figure_service:
+        return None
+    service = SERVICES[settings.figure_service]
+    key: SecretStr = getattr(settings, service.key_name.lower())
+    if not key.get_secret_value():
+        raise ValueError(f"{service.key_name} is not set, but FIGURE_SERVICE asks for it")
+    return VisionDescriber(service, key.get_secret_value(), ledger)
 
 
 @dataclass
@@ -149,12 +180,15 @@ async def main() -> None:
     storage = Storage(settings.uploads_dir)
     storage.prepare()
     engine = create_async_engine(settings.sqlalchemy_url, hide_parameters=True)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
     worker = Worker(
-        queue=Queue(async_sessionmaker(engine, expire_on_commit=False)),
+        queue=Queue(sessions),
         storage=storage,
         pipeline=Pipeline(
             parser=DoclingParser(settings.models_dir, settings.threads),
-            describer=None,  # chosen in P2 part 3 (DECISIONS D-014)
+            describer=make_describer(
+                settings, DatabaseLedger(sessions, asyncio.get_running_loop())
+            ),
             soffice=settings.soffice,
             max_pages=settings.max_pages,
         ),

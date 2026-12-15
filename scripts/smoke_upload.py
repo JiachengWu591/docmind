@@ -19,7 +19,7 @@ from pathlib import Path
 
 API = os.environ.get("SMOKE_API", "http://127.0.0.1:8000")
 ORIGIN = os.environ.get("PUBLIC_URL", "http://localhost:3000")
-MAX_SECONDS = 600
+MAX_SECONDS = int(os.environ.get("SMOKE_SECONDS", "600"))
 
 
 def call(method: str, path: str, body: bytes | None = None, **headers: str) -> tuple[int, bytes, str]:

@@ -83,7 +83,7 @@ class Block:
     caption: str = ""
     caption_regions: tuple[Region, ...] = ()
     table: Table | None = None
-    # Figures: a description by a vision model.
+    # Figures: a description by a vision model, not words of the document.
     description: str = ""
 
     @property

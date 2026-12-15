@@ -1,14 +1,16 @@
 """Blocks -> chunks, the units of search and citation.
 
-- A table is one chunk, however long. A figure is one chunk: caption, description, inner text.
+- A table is one chunk, however long. A figure is one chunk: caption and inner text. What a vision
+  model wrote about it stays apart, in `description`, and is never mixed into `text`.
 - Text is cut at headings, at page ends and at MAX_CHARS, never inside a paragraph. A paragraph
   that runs over a page end stays whole, and the chunk then has regions on both pages.
-- A heading stays with what follows it.
+- A heading stays with what follows it, also over a page end, but not from slide to slide.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Any
 
 from app.geometry import Region
@@ -32,6 +34,8 @@ class ChunkDraft:
     # The heading it stands under, unless that is the start of `text`.
     heading: str | None = None
     table: dict[str, Any] | None = None
+    # Figures only: generated, not words of the document.
+    description: str | None = None
 
 
 @dataclass
@@ -50,7 +54,8 @@ class _Open:
         return all(block.kind is BlockKind.HEADING for block in self.blocks)
 
 
-def build_chunks(blocks: Sequence[Block]) -> list[ChunkDraft]:
+def build_chunks(blocks: Sequence[Block], slides: Collection[int] = ()) -> list[ChunkDraft]:
+    """`slides` are the pages that stand alone: wider than high."""
     chunks: list[ChunkDraft] = []
     current = _Open()
     heading: str | None = None  # the last one seen
@@ -68,10 +73,13 @@ def build_chunks(blocks: Sequence[Block]) -> list[ChunkDraft]:
             )
         current = _Open(heading=heading)
 
-    for block in _without_repeated_margins(blocks):
+    for block in _without_repeated_margins(_titles_first(blocks, slides)):
+        if current.blocks and current.blocks[-1].last_page != block.first_page:
+            if block.first_page in slides:
+                close()
         if block.kind in (BlockKind.TABLE, BlockKind.FIGURE):
             text = _text_of(block)
-            if not text:
+            if not text and not block.description:
                 continue  # a picture without any words; its page says so
             # Headings directly above go into the chunk, otherwise they would stand alone.
             above = current.blocks if current.only_headings else []
@@ -82,10 +90,11 @@ def build_chunks(blocks: Sequence[Block]) -> list[ChunkDraft]:
             chunks.append(
                 ChunkDraft(
                     kind=ChunkKind.TABLE if block.table else ChunkKind.FIGURE,
-                    text="\n".join([*(b.text for b in above), text]),
+                    text="\n".join(part for part in (*(b.text for b in above), text) if part),
                     regions=_regions([*above, block]),
                     heading=current.heading,
                     table=block.table.to_json() if block.table else None,
+                    description=block.description or None,
                 )
             )
             current.heading = heading
@@ -103,6 +112,27 @@ def build_chunks(blocks: Sequence[Block]) -> list[ChunkDraft]:
         current.blocks.append(block)
     close()
     return chunks
+
+
+def _titles_first(blocks: Sequence[Block], slides: Collection[int]) -> list[Block]:
+    """The title of a slide, the heading above everything else, goes before the rest of it.
+
+    The parser puts about one in fifteen somewhere else, often last.
+    """
+    result: list[Block] = []
+    for page, group in groupby(blocks, key=lambda block: block.first_page):
+        part = list(group)
+        headings = [block for block in part if block.kind is BlockKind.HEADING]
+        if page in slides and headings:
+            title = max(headings, key=lambda block: block.regions[0].y1)
+            rest = [block for block in part if block is not title]
+            below = [b.regions[0].y1 for b in rest if b.kind is not BlockKind.MARGIN]
+            bottom = title.regions[0].y0
+            height = title.regions[0].y1 - bottom
+            if all(top <= bottom + 0.5 * height for top in below):
+                part = [title, *rest]
+        result += part
+    return result
 
 
 def table_text(table: Table) -> str:
@@ -124,7 +154,7 @@ def table_text(table: Table) -> str:
 
 def _text_of(block: Block) -> str:
     body = table_text(block.table) if block.table else block.text
-    return "\n".join(part for part in (block.caption, block.description, body) if part)
+    return "\n".join(part for part in (block.caption, body) if part)
 
 
 def _regions(blocks: Iterable[Block]) -> tuple[Region, ...]:

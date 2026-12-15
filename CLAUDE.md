@@ -89,5 +89,6 @@ cd backend && uv run ruff check . && uv run mypy
 # 真的解析器、LibreOffice 和模型（约 2 分钟）：先设 MODELS_DIR=E:/models/docling、
 # SOFFICE=E:/LibreOffice/program/soffice.exe，再 uv run --extra ingest pytest -m parsing
 # 把整个评测集入库并检查有没有漏字、位置对不对：见 eval/tools/ingest_set.py 开头
+# 解析指标（算法在 eval/METRICS.md，不能照着结果改）：见 eval/tools/measure_parsing.py 开头
 cd frontend && npm install && npm run lint && npm run typecheck && npm test
 ```

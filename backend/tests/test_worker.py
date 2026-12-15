@@ -7,7 +7,7 @@ import threading
 import uuid
 from collections.abc import Callable, Coroutine, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import NullPool, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import Settings
@@ -131,6 +132,47 @@ def test_a_pdf_is_ingested(new_person: NewPerson, bench: Bench, in_session: InSe
     assert second.regions == [{"page": 2, "x0": 10, "y0": 10, "x1": 20, "y1": 20}]
     assert bench.work() is False
     assert leftovers(bench.storage) == []
+
+
+class FigureParser(FakeParser):
+    """A picture with a caption on every page."""
+
+    def parse(self, pdf: Path, sizes: Sequence[PageSize], is_image: bool) -> Parsed:
+        parsed = super().parse(pdf, sizes, is_image)
+        region = Region(page=1, x0=0, y0=0, x1=500, y1=500)
+        return replace(parsed, blocks=(Block(BlockKind.FIGURE, "axis", (region,), "Figure 1"),))
+
+
+class FakeDescriber:
+    def describe(self, png: bytes, caption: str) -> str:
+        return "Made up by a model."
+
+
+def test_a_generated_description_is_stored_apart_from_the_text(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    person = new_person()
+    places = []
+    for describer, expected in ((None, None), (FakeDescriber(), "Made up by a model.")):
+        document_id = upload(person, make_pdf(Page()))
+        with bench.queue() as queue:
+            worker = bench.worker(queue, FigureParser())
+            worker.pipeline = replace(worker.pipeline, describer=describer)
+            assert bench.run(worker.work_once()) is True
+        query = select(Chunk).where(Chunk.document_id == uuid.UUID(document_id))
+        chunk: Any = in_session(lambda s, q=query: s.scalar(q))  # type: ignore[misc]
+        assert (chunk.text, chunk.description) == ("Figure 1\naxis", expected)
+        places.append(chunk.regions)
+    assert places[0] == places[1], "the citation points to the picture either way"
+
+
+def test_only_figures_can_have_a_description(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    upload(new_person(), make_pdf(Page()))
+    bench.work()
+    with pytest.raises(IntegrityError, match="only_figures_described"):
+        in_session(lambda s: s.execute(update(Chunk).values(description="x")))
 
 
 def test_the_converted_pdf_is_kept_next_to_the_original(

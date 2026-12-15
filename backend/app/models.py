@@ -3,6 +3,7 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTableUUID
@@ -16,6 +17,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -242,6 +244,7 @@ class Chunk(Base):
         UniqueConstraint("document_id", "ordinal"),
         # A chunk without a place could not be cited.
         CheckConstraint("jsonb_array_length(regions) > 0", name="has_region"),
+        CheckConstraint("description IS NULL OR kind = 'figure'", name="only_figures_described"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -250,7 +253,11 @@ class Chunk(Base):
     space_id: Mapped[uuid.UUID] = mapped_column(index=True)
     ordinal: Mapped[int]
     kind: Mapped[ChunkKind] = mapped_column(text_enum(ChunkKind))
+    # Words of the document only. Empty for a picture without any that has a description.
     text: Mapped[str] = mapped_column(Text)
+    # Figures only: what a vision model wrote about the picture. Generated, never a quotation:
+    # whoever shows it says so, see app/passages.py (DECISIONS D-020).
+    description: Mapped[str | None] = mapped_column(Text)
     # The heading above it, when the heading is not part of the text.
     heading: Mapped[str | None] = mapped_column(Text)
     # A list of app.geometry.Region, in reading order.
@@ -270,3 +277,20 @@ class ChunkEmbedding(Base):
     dense: Mapped[Any] = mapped_column(Vector(1024))
     # One dimension for each token of the model's vocabulary.
     sparse: Mapped[Any] = mapped_column(SPARSEVEC(250002))
+
+
+class ApiCall(Base):
+    """One paid call to an outside model: numbers only, for the monthly limit and the reports."""
+
+    __tablename__ = "api_calls"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    purpose: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64))
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    cost_cny: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    seconds: Mapped[float]

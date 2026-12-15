@@ -9,6 +9,7 @@ dependencies = [
     "asyncpg>=0.30",
     "fastapi>=0.166.0",
     "fastapi-users[sqlalchemy]>=15.0.5,<16",
+    "httpx2>=2.18.1",
     "pgvector>=0.4",
     "pydantic-settings>=2.6",
     "sqlalchemy>=2.0",
@@ -29,7 +30,6 @@ dev = [
     # To test ingest/ without the parser and its models: Docling's document types, and pdfium.
     "docling-core>=2.110",
     "pypdfium2>=5.0",
-    "httpx2>=2.18.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",

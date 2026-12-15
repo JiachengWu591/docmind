@@ -1,0 +1,70 @@
+{"id": "qa-002", "type": "fact", "A": true, "B": true, "C": true, "C+": true}
+{"id": "qa-003", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-005", "type": "figure", "A": false, "A_page": true, "B": false, "B_page": true, "C": false, "C_page": true, "C+": false, "C+_page": true}
+{"id": "qa-006", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-008", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-014", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-016", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-019", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-023", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-025", "type": "number", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-030", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-031", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-032", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-033", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-034", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-036", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-039", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-043", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-044", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-050", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-051", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-052", "type": "number", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-053", "type": "number", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-056", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-057", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-058", "type": "figure", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-059", "type": "figure", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-060", "type": "table", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-062", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-063", "type": "formula", "A": false, "B": false, "C": false, "C+": false}
+{"id": "qa-067", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-069", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-071", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-075", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-076", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-077", "type": "table", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-080", "type": "formula", "A": false, "B": true, "C": true, "C+": true}
+{"id": "qa-091", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-092", "type": "table", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-093", "type": "table", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-096", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-101", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-103", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-104", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-110", "type": "table", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-111", "type": "table", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-114", "type": "formula", "A": true, "B": true, "C": true, "C+": true}
+{"id": "qa-115", "type": "formula", "A": false, "B": false, "C": false, "C+": false}
+{"id": "qa-123", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-132", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-134", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-135", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-136", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-137", "type": "fact", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-140", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-142", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-143", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-146", "type": "figure", "A": false, "B": true, "C": true, "C+": true}
+{"id": "qa-148", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-149", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-152", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-153", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-158", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-159", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-161", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-163", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-166", "type": "multi", "A": true, "A_page": true, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-169", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-170", "type": "figure", "A": false, "A_page": false, "B": true, "B_page": true, "C": true, "C_page": true, "C+": true, "C+_page": true}
+{"id": "qa-171", "type": "figure", "A": false, "B": false, "C": false, "C+": false}

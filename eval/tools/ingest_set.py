@@ -5,7 +5,8 @@
 
 Writes <out>/<doc id>.json (pages, chunks, seconds) and the PDFs made from images; <out> is
 data/cache/ingested/<set> unless --out says otherwise, and is not committed. Documents already
-there are skipped, --force redoes them, --audit-only parses nothing.
+there are skipped, --force redoes them, --audit-only parses nothing. --no-ocr and --no-tables
+are for the comparison in eval/METRICS.md section 3; give them an --out of their own.
 
 Two checks against the text layer as pdfium reads it, which is not what the parser uses:
 
@@ -34,7 +35,10 @@ import pypdfium2 as pdfium
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
+from app.geometry import Region  # noqa: E402
 from app.models import FileKind  # noqa: E402
+from ingest.blocks import Block, BlockKind, Cell, Table  # noqa: E402
+from ingest.chunk import ChunkDraft, build_chunks  # noqa: E402
 from ingest.convert import IngestError  # noqa: E402
 from ingest.pipeline import Ingested, Pipeline  # noqa: E402
 
@@ -61,16 +65,56 @@ def to_json(result: Ingested, seconds: float) -> dict[str, Any]:
             }
             for item in result.pages
         ],
-        "chunks": [
+        "chunks": [chunk_json(chunk) for chunk in result.chunks],
+        # Before chunking. measure_parsing.py compares these with the annotations.
+        "blocks": [
             {
-                "kind": chunk.kind.value,
-                "text": chunk.text,
-                "heading": chunk.heading,
-                "regions": [region.model_dump() for region in chunk.regions],
-                "table": chunk.table,
+                "kind": block.kind.name.lower(),
+                "text": block.text,
+                "caption": block.caption,
+                "caption_regions": [region.model_dump() for region in block.caption_regions],
+                "description": block.description,
+                "pages": sorted({region.page for region in block.regions}),
+                "regions": [region.model_dump() for region in block.regions],
+                "table": block.table.to_json() if block.table else None,
             }
-            for chunk in result.chunks
+            for block in result.blocks
         ],
+    }
+
+
+def rechunk(data: dict[str, Any]) -> None:
+    """Make the chunks again from the stored blocks, after a change to ingest/chunk.py."""
+    blocks = []
+    for item in data["blocks"]:
+        table = item["table"] and Table(
+            item["table"]["rows"],
+            item["table"]["cols"],
+            tuple(Cell(**cell) for cell in item["table"]["cells"]),
+        )
+        blocks.append(
+            Block(
+                kind=BlockKind[item["kind"].upper()],
+                text=item["text"],
+                regions=tuple(Region(**region) for region in item["regions"]),
+                caption=item["caption"],
+                caption_regions=tuple(Region(**r) for r in item.get("caption_regions", [])),
+                table=table,
+                description=item["description"],
+            )
+        )
+    slides = {page["page"] for page in data["pages"] if page["width"] > page["height"]}
+    data["chunks"] = [chunk_json(chunk) for chunk in build_chunks(blocks, slides)]
+
+
+def chunk_json(chunk: ChunkDraft) -> dict[str, Any]:
+    return {
+        "kind": chunk.kind.value,
+        "text": chunk.text,
+        "description": chunk.description,
+        "heading": chunk.heading,
+        "regions": [region.model_dump() for region in chunk.regions],
+        "table": chunk.table,
     }
 
 
@@ -136,6 +180,11 @@ def audit(pdf_path: Path, data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def write(path: Path, data: dict[str, Any]) -> None:
+    text = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
 def percent(part: int, whole: int) -> str:
     return f"{part / whole:7.2%}" if whole else "      –"
 
@@ -148,8 +197,11 @@ def main() -> int:
     parser.add_argument("--models", type=Path, default=Path("/models"))
     parser.add_argument("--soffice", default="soffice")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--no-ocr", action="store_true", help="text layer only, for comparison")
+    parser.add_argument("--no-tables", action="store_true", help="no table structure")
     parser.add_argument("--force", action="store_true", help="redo documents already done")
     parser.add_argument("--audit-only", action="store_true")
+    parser.add_argument("--rechunk", action="store_true", help="only make the chunks again")
     parser.add_argument("--show", action="store_true", help="print lost words (private text!)")
     args = parser.parse_args()
 
@@ -168,12 +220,18 @@ def main() -> int:
     failed = 0
     for record in records:
         target = out / f"{record['id']}.json"
-        if args.audit_only or (target.exists() and not args.force):
+        if args.rechunk and target.exists():
+            data = json.loads(target.read_text(encoding="utf-8"))
+            rechunk(data)
+            write(target, data)
+        if args.rechunk or args.audit_only or (target.exists() and not args.force):
             continue
         if pipeline is None:
             from ingest.parser import DoclingParser
 
-            docling = DoclingParser(args.models, args.threads)
+            docling = DoclingParser(
+                args.models, args.threads, ocr=not args.no_ocr, tables=not args.no_tables
+            )
             pipeline = Pipeline(docling, describer=None, soffice=args.soffice, max_pages=500)
         source = root / record["file"]
         started = time.perf_counter()
@@ -184,9 +242,7 @@ def main() -> int:
             failed += 1
             continue
         data = to_json(result, time.perf_counter() - started)
-        target.write_text(
-            json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n"
-        )
+        write(target, data)
         print(f"{record['id']}: {len(data['pages'])} pages, {data['seconds']} s", flush=True)
 
     print(

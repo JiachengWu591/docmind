@@ -816,6 +816,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "fastapi-users", extra = ["sqlalchemy"] },
+    { name = "httpx2" },
     { name = "pgvector" },
     { name = "pydantic-settings" },
     { name = "sqlalchemy" },
@@ -834,7 +835,6 @@ ingest = [
 [package.dev-dependencies]
 dev = [
     { name = "docling-core" },
-    { name = "httpx2" },
     { name = "mypy" },
     { name = "pypdfium2" },
     { name = "pytest" },
@@ -848,6 +848,7 @@ requires-dist = [
     { name = "docling-slim", extras = ["convert-core", "feat-ocr-rapidocr", "format-pdf", "models-local"], marker = "extra == 'ingest'", specifier = ">=2.157,<2.158" },
     { name = "fastapi", specifier = ">=0.166.0" },
     { name = "fastapi-users", extras = ["sqlalchemy"], specifier = ">=15.0.5,<16" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "pgvector", specifier = ">=0.4" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "sqlalchemy", specifier = ">=2.0" },
@@ -862,7 +863,6 @@ provides-extras = ["ingest"]
 [package.metadata.requires-dev]
 dev = [
     { name = "docling-core", specifier = ">=2.110" },
-    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pypdfium2", specifier = ">=5.0" },
     { name = "pytest", specifier = ">=9.2.0" },

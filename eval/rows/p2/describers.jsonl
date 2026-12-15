@@ -1,0 +1,26 @@
+{"service": "deepseek-flash", "question": "qa-005", "pictures": 2, "answer_in_description": false}
+{"service": "deepseek-flash", "question": "qa-056", "pictures": 3, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-057", "pictures": 3, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-062", "pictures": 1, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-140", "pictures": 1, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-142", "pictures": 2, "answer_in_description": false}
+{"service": "deepseek-flash", "question": "qa-143", "pictures": 3, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-146", "pictures": 3, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-149", "pictures": 4, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-163", "pictures": 1, "answer_in_description": true}
+{"service": "deepseek-flash", "question": "qa-169", "pictures": 1, "answer_in_description": false}
+{"service": "deepseek-flash", "question": "qa-170", "pictures": 1, "answer_in_description": true}
+{"service": "deepseek-flash", "picture": "d01-p16-127", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 464, "output_tokens": 106, "cost_cny": 0.001776, "seconds": 1.64, "retries": 0}
+{"service": "deepseek-flash", "picture": "d01-p16-129", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 464, "output_tokens": 98, "cost_cny": 0.001712, "seconds": 0.96, "retries": 0}
+{"service": "deepseek-flash", "picture": "shot07-p1-1", "described": true, "wrong": 1, "left_out": 0, "input_tokens": 1140, "output_tokens": 469, "cost_cny": 0.006032, "seconds": 2.74, "retries": 0}
+{"service": "deepseek-flash", "picture": "d03-p4-20", "described": true, "wrong": 1, "left_out": 0, "input_tokens": 1140, "output_tokens": 409, "cost_cny": 0.005552, "seconds": 1.96, "retries": 0}
+{"service": "deepseek-flash", "picture": "photo08-p1-5", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 1078, "output_tokens": 427, "cost_cny": 0.005572, "seconds": 2.88, "retries": 0}
+{"service": "deepseek-flash", "picture": "d04-p11-57", "described": true, "wrong": 1, "left_out": 0, "input_tokens": 654, "output_tokens": 262, "cost_cny": 0.003404, "seconds": 1.42, "retries": 0}
+{"service": "deepseek-flash", "picture": "shot01-p1-1", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 882, "output_tokens": 184, "cost_cny": 0.003236, "seconds": 1.03, "retries": 0}
+{"service": "deepseek-flash", "picture": "shot02-p1-3", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 358, "output_tokens": 170, "cost_cny": 0.002076, "seconds": 1.01, "retries": 0}
+{"service": "deepseek-flash", "picture": "shot02-p1-9", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 578, "output_tokens": 239, "cost_cny": 0.003068, "seconds": 1.21, "retries": 0}
+{"service": "deepseek-flash", "picture": "shot03-p1-1", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 920, "output_tokens": 368, "cost_cny": 0.004784, "seconds": 1.73, "retries": 0}
+{"service": "deepseek-flash", "picture": "shot05-p1-2", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 412, "output_tokens": 223, "cost_cny": 0.002608, "seconds": 1.41, "retries": 0}
+{"service": "deepseek-flash", "picture": "photo04-p1-23", "described": true, "wrong": 2, "left_out": 0, "input_tokens": 358, "output_tokens": 202, "cost_cny": 0.002332, "seconds": 1.78, "retries": 0}
+{"service": "deepseek-flash", "picture": "photo04-p1-24", "described": true, "wrong": 0, "left_out": 0, "input_tokens": 335, "output_tokens": 253, "cost_cny": 0.002694, "seconds": 1.33, "retries": 0}
+{"service": "deepseek-flash", "picture": "photo02-p1-11", "described": true, "wrong": 1, "left_out": 0, "input_tokens": 653, "output_tokens": 276, "cost_cny": 0.003514, "seconds": 1.87, "retries": 0}

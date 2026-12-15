@@ -131,6 +131,7 @@ class Queue:
                     ordinal=number,
                     kind=chunk.kind,
                     text=chunk.text,
+                    description=chunk.description,
                     heading=chunk.heading,
                     regions=[region.model_dump() for region in chunk.regions],
                     table=chunk.table,
