@@ -1,0 +1,7 @@
+{
+ "prompt_sha256": "949ce267a5bf20c678ed7ae043d023d47e91c2a019b34e5d63cc078a8b8e6828",
+ "metrics_sha256": "0fa6170a9464f9b552c826d3c923ef760c232003b976c10019651c97c537b5dd",
+ "answers-1.jsonl": "75ef3bed7d4dad5b0ecb38b3b7d1ae33bd4d3cb2925b531ed2a3d810c45dad89",
+ "answers-2.jsonl": "5b51bf1db56541c8b748b86050f959687bc1370a5d247c351e99cdf3f17cbcfb",
+ "refusal.jsonl": "ff4b4b13b7ad1b03319cb3276f571ba28dfaa3e9d2fbba8c3d9fcdcb9b7af65c"
+}

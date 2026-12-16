@@ -31,6 +31,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --extra ingest
 
 COPY app ./app
+# Not for the worker: app.main imports it, and so do the tests that CI runs in this image.
+COPY answer ./answer
 COPY ingest ./ingest
 COPY retrieval ./retrieval
 
@@ -46,6 +48,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
+COPY answer ./answer
+COPY retrieval ./retrieval
 COPY migrations ./migrations
 
 USER docmind

@@ -48,6 +48,10 @@ class Settings(DatabaseSettings):
     # Where uploaded files are kept (app/storage.py).
     uploads_dir: Path = Path("../data/uploads")
     max_upload_mb: int = Field(default=100, ge=1)
+    # Where the vectors of a question come from: retrieval/service.py.
+    models_url: str = "http://models:8100"
+    # The large model that writes the answers. Without its key questions are refused.
+    docmind_deepseek_api_key: SecretStr = SecretStr("")
     # /docs and /openapi.json. The page loads scripts from a CDN, so it stays off on the server.
     api_docs: bool = False
 

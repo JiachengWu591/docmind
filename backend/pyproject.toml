@@ -78,7 +78,7 @@ options = "check --fix REVISION_SCRIPT_FILENAME"
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "ingest", "migrations", "retrieval", "tests"]
+files = ["answer", "app", "ingest", "migrations", "retrieval", "tests"]
 
 [[tool.mypy.overrides]]
 # Treated as untyped even when installed: CI checks the code without the `ingest` extra.

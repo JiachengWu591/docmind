@@ -7,10 +7,17 @@ from fastapi import FastAPI
 from sqlalchemy import Pool
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app import auth, documents, spaces
+from answer.llm import ChatService
+from app import auth, documents, questions, spaces
 from app.config import Settings
 from app.origin import OriginCheck
+from app.providers import DEEPSEEK
 from app.storage import Storage
+from retrieval.client import HttpModels, http_client
+
+# How long somebody who asks waits for the vector of the question. It is ready in a moment, or
+# after the passage the model service is busy with.
+QUESTION_SECONDS = 20.0
 
 
 def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = None) -> FastAPI:
@@ -22,6 +29,9 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         app.state.storage.prepare()
         yield
+        await app.state.models.client.aclose()
+        if app.state.llm is not None:
+            await app.state.llm.client.aclose()
         await engine.dispose()
 
     app = FastAPI(
@@ -34,6 +44,9 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
     app.state.settings = settings
     app.state.storage = Storage(settings.uploads_dir)
     app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+    app.state.models = HttpModels(settings.models_url.rstrip("/"), http_client(QUESTION_SECONDS))
+    key = settings.docmind_deepseek_api_key.get_secret_value()
+    app.state.llm = ChatService(DEEPSEEK, key, app.state.sessions) if key else None
     app.add_middleware(OriginCheck, allowed=settings.allowed_origins)
 
     @app.get("/health")
@@ -48,4 +61,5 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
     app.include_router(auth.router)
     app.include_router(spaces.router)
     app.include_router(documents.router)
+    app.include_router(questions.router)
     return app

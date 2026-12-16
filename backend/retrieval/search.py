@@ -15,11 +15,12 @@ from pgvector import SparseVector
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Chunk, ChunkEmbedding
+from app.models import Chunk, ChunkEmbedding, Document
 from app.passages import passage
 from retrieval.client import VOCABULARY, Embedding, Models
 
-# How many chunks an answer is made from; Recall@5 is measured on them (PROJECT_SPEC section 5).
+# Recall@5 is measured on so many (PROJECT_SPEC section 5). An answer is made from more, see
+# answer/pipeline.py.
 LIMIT = 5
 # What the words count next to the meaning, in `HYBRID`: the authors of bge-m3 use 0.4 and 0.2 in
 # their example (eval/METRICS.md section 6).
@@ -35,6 +36,7 @@ class Method(enum.StrEnum):
 @dataclass(frozen=True)
 class Found:
     chunk: Chunk
+    filename: str
     # How close it is to the question by meaning (a cosine) and by words, whatever the method was.
     similarity: float
     overlap: float
@@ -63,13 +65,14 @@ async def find(
         Method.HYBRID: similarity + WORDS_WEIGHT * overlap,
     }[method]
     rows = await session.execute(
-        select(Chunk, similarity, overlap, score.label("score"))
+        select(Chunk, Document.filename, similarity, overlap, score.label("score"))
         .join(ChunkEmbedding, ChunkEmbedding.chunk_id == Chunk.id)
+        .join(Document, Document.id == Chunk.document_id)
         .where(Chunk.space_id == space_id)
         .order_by(score.desc(), Chunk.document_id, Chunk.ordinal)
         .limit(limit)
     )
-    return [Found(chunk, *map(float, numbers)) for chunk, *numbers in rows]
+    return [Found(chunk, filename, *map(float, numbers)) for chunk, filename, *numbers in rows]
 
 
 async def rerank(

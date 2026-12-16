@@ -74,6 +74,17 @@ def render_pdf_page(path: Path, page: int, scale: float) -> bytes:
     return encode_png(width, height, channels, pixels, stride)
 
 
+def pdf_page_size(path: Path, page: int) -> tuple[float, float]:
+    """Width and height in points of page `page` (1-based)."""
+    with PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(path)
+        try:
+            width, height = pdf[page - 1].get_size()
+            return float(width), float(height)
+        finally:
+            pdf.close()
+
+
 def pdf_page_texts(path: Path) -> list[str]:
     """The text layer of every page, in PDFium's order."""
     with PDFIUM_LOCK:

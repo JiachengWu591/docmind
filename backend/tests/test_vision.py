@@ -26,7 +26,8 @@ from app.budget import (
 )
 from app.config import Settings
 from app.models import ApiCall
-from ingest.vision import SERVICES, NoDescription, VisionDescriber
+from app.providers import SERVICES
+from ingest.vision import NoDescription, VisionDescriber
 from ingest.worker import DatabaseLedger, WorkerSettings, make_describer
 from tests.conftest import InSession
 

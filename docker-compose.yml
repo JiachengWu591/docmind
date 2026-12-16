@@ -32,8 +32,11 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
       API_DOCS: ${API_DOCS:-false}
+      # Writes the answers. Without it everything but asking questions works.
+      DOCMIND_DEEPSEEK_API_KEY: ${DOCMIND_DEEPSEEK_API_KEY:-}
     volumes:
       - uploads:/data/uploads
+    networks: [default, models]
     depends_on:
       db:
         condition: service_healthy

@@ -103,7 +103,9 @@ def document_id(doc: str) -> uuid.UUID:
     return uuid.uuid5(uuid.NAMESPACE_URL, f"docmind-eval/{doc}")
 
 
-async def fill(sessions: Any, root: Path, models: Any) -> uuid.UUID:
+async def fill(
+    sessions: Any, root: Path, models: Any, ingested: Path | None = None, name: str = "eval"
+) -> uuid.UUID:
     """All documents of the set in one new space, with vectors made by the worker's code."""
     from app.models import Chunk, Document, Space
     from ingest.worker import Worker
@@ -111,19 +113,18 @@ async def fill(sessions: Any, root: Path, models: Any) -> uuid.UUID:
 
     space_id = uuid.uuid4()
     async with sessions.begin() as session:
-        session.add(Space(id=space_id, name="eval"))
+        session.add(Space(id=space_id, name=name))
         await session.flush()
         for record in read_jsonl(root / "docs.jsonl"):
-            data = json.loads(
-                (CACHE / root.resolve().name / f"{record['id']}.json").read_text(encoding="utf-8")
-            )
+            folder = ingested or CACHE / root.resolve().name
+            data = json.loads((folder / f"{record['id']}.json").read_text(encoding="utf-8"))
             rechunk(data)  # with the code as it is now
             owner = document_id(record["id"])
             session.add(
                 Document(
                     id=owner,
                     space_id=space_id,
-                    filename=record["id"],
+                    filename=Path(record["file"]).name,
                     kind="pdf",
                     size_bytes=0,
                     sha256=record["sha256"],

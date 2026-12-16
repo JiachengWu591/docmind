@@ -247,7 +247,7 @@ def test_the_reranker_decides_among_the_candidates(
 def test_the_reranker_reads_the_labelled_passage() -> None:
     chunk = Chunk(heading="3 Trees", text="Figure 1", description="Two leaves.")
     models = FakeModels()
-    found = [Found(chunk, similarity=0.5, overlap=0.1, score=0.55)]
+    found = [Found(chunk, "a.pdf", similarity=0.5, overlap=0.1, score=0.55)]
 
     [item] = asyncio.run(rerank(models, "Which leaves?", found))
     assert models.judged == [("Which leaves?", [f"3 Trees\nFigure 1\n{AI_LABEL}\nTwo leaves."])]

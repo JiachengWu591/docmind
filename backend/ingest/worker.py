@@ -21,11 +21,12 @@ from app.budget import Ledger, Usage, check_budget, record_usage
 from app.config import DatabaseSettings
 from app.models import FailureReason, FileKind
 from app.passages import passage
+from app.providers import SERVICES
 from app.storage import Storage
 from ingest.convert import IngestError
 from ingest.pipeline import Pipeline
 from ingest.queue import LEASE, Job, Queue
-from ingest.vision import SERVICES, VisionDescriber
+from ingest.vision import VisionDescriber
 from retrieval.client import Embedding, HttpModels, Models, ModelsFailed, ModelsUnavailable
 
 log = logging.getLogger("docmind.worker")
@@ -50,7 +51,7 @@ class WorkerSettings(DatabaseSettings):
     # Where the vectors come from: retrieval/service.py.
     models_url: str = "http://models:8100"
     max_pages: int = Field(default=500, ge=1)
-    # Which service describes pictures, see SERVICES in ingest/vision.py. Empty: none does, and
+    # Which service describes pictures, see app/providers.py. Empty: none does, and
     # pages with pictures are marked. The key belongs to that service.
     figure_service: str = ""
     docmind_deepseek_api_key: SecretStr = SecretStr("")

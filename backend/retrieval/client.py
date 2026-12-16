@@ -47,16 +47,17 @@ class Models(Protocol):
         """How well each passage answers the question, from the reranker. Higher is better."""
 
 
-def _client() -> httpx2.AsyncClient:
-    # Inside the Docker network: never through a proxy from the environment. A request with
-    # several very long tables takes minutes on four cores.
-    return httpx2.AsyncClient(timeout=httpx2.Timeout(900, connect=5), trust_env=False)
+def http_client(seconds: float = 900) -> httpx2.AsyncClient:
+    """`seconds` is how long to wait for an answer. A request with several very long tables takes
+    minutes on four cores."""
+    # Inside the Docker network: never through a proxy from the environment.
+    return httpx2.AsyncClient(timeout=httpx2.Timeout(seconds, connect=5), trust_env=False)
 
 
 @dataclass
 class HttpModels:
     url: str
-    client: httpx2.AsyncClient = field(default_factory=_client)
+    client: httpx2.AsyncClient = field(default_factory=http_client)
 
     async def ready(self) -> bool:
         try:

@@ -1,0 +1,119 @@
+"""Asking a question about the documents of a space.
+
+Questions and answers are not stored, and never logged (PROJECT_SPEC section 7). What is kept of
+a question is one line of numbers: tokens, cost and seconds (app/budget.py).
+"""
+
+import logging
+import re
+import uuid
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException, Request, status
+from pydantic import BaseModel, Field, StringConstraints
+
+from answer.check import AnswerRejected
+from answer.llm import NoCompletion
+from answer.pipeline import answer
+from app.auth import CurrentUser
+from app.budget import BudgetExhausted
+from app.db import SessionDep
+from app.models import ChunkKind
+from app.spaces import AnyMember, find_access
+from retrieval.client import ModelsFailed, ModelsUnavailable
+from retrieval.search import Found
+
+log = logging.getLogger("docmind.questions")
+
+router = APIRouter(prefix="/spaces/{space_id}/questions", tags=["questions"])
+
+NOT_FOUND_ZH = "资料里没有找到这个问题的答案。"
+NOT_FOUND_EN = "The documents in this space do not contain an answer to this question."
+
+
+class QuestionIn(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class CitationOut(BaseModel):
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    filename: str
+    # Where to open the document; all regions are highlighted.
+    page: int
+    regions: list[dict[str, Any]]
+    kind: ChunkKind
+    heading: str | None
+    # Words of the document.
+    text: str
+    ai_description: str | None = Field(
+        description="What a model wrote about a picture. Not a quotation: show it as AI generated"
+    )
+
+
+class AnswerOut(BaseModel):
+    # False: the documents do not say. Then `answer` says so, and there are no citations.
+    answered: bool
+    answer: str
+    citations: list[CitationOut]
+    # One of the citations has a description that a model wrote. Whoever shows the answer says so:
+    # the answering model is told to, but often does not (DECISIONS D-026).
+    ai_description_cited: bool
+
+
+def _citation(item: Found) -> CitationOut:
+    chunk = item.chunk
+    return CitationOut(
+        chunk_id=chunk.id,
+        document_id=chunk.document_id,
+        filename=item.filename,
+        page=chunk.regions[0]["page"],
+        regions=chunk.regions,
+        kind=chunk.kind,
+        heading=chunk.heading,
+        text=chunk.text,
+        ai_description=chunk.description,
+    )
+
+
+def _problem(code: int, detail: str, exc: Exception) -> HTTPException:
+    # The messages of these exceptions are made for the log: no question, no answer, no key.
+    log.warning("%s: %s", detail, str(exc) or type(exc).__name__)
+    return HTTPException(code, detail)
+
+
+@router.post("")
+async def ask_question(
+    access: AnyMember, user: CurrentUser, body: QuestionIn, request: Request, session: SessionDep
+) -> AnswerOut:
+    """Answer from the documents of this space only, with the places the answer comes from."""
+    state = request.app.state
+    if state.llm is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ANSWERS_NOT_CONFIGURED")
+    space_id = access.space.id
+    # An answer takes seconds. End the transaction: no database connection waits for it.
+    await session.commit()
+    try:
+        result = await answer(state.sessions, state.models, state.llm, space_id, body.question)
+    except BudgetExhausted as exc:
+        raise _problem(status.HTTP_503_SERVICE_UNAVAILABLE, "BUDGET_EXHAUSTED", exc) from exc
+    except (ModelsUnavailable, ModelsFailed) as exc:
+        raise _problem(status.HTTP_503_SERVICE_UNAVAILABLE, "SEARCH_UNAVAILABLE", exc) from exc
+    except NoCompletion as exc:
+        raise _problem(status.HTTP_502_BAD_GATEWAY, "NO_ANSWER", exc) from exc
+    except AnswerRejected as exc:
+        raise _problem(status.HTTP_502_BAD_GATEWAY, "ANSWER_REJECTED", exc) from exc
+    # The caller may have left the space in the meantime.
+    await find_access(session, space_id, user)
+    if result is None:
+        chinese = re.search(r"[㐀-鿿]", body.question)
+        text = NOT_FOUND_ZH if chinese else NOT_FOUND_EN
+        return AnswerOut(answered=False, answer=text, citations=[], ai_description_cited=False)
+    return AnswerOut(
+        answered=True,
+        answer=result.text,
+        citations=[_citation(item) for item in result.citations],
+        ai_description_cited=any(item.chunk.description for item in result.citations),
+    )

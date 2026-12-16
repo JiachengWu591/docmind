@@ -37,9 +37,10 @@ sys.path[:0] = [str(REPO / "backend"), str(REPO / "eval"), str(REPO / "eval/tool
 
 from app.budget import Usage  # noqa: E402
 from app.geometry import Region  # noqa: E402
+from app.providers import SERVICES  # noqa: E402
 from ingest.blocks import ParsedPage  # noqa: E402
 from ingest.describe import MIN_PAGE_SHARE, render  # noqa: E402
-from ingest.vision import PROMPT, SERVICES, NoDescription, VisionDescriber  # noqa: E402
+from ingest.vision import PROMPT, NoDescription, VisionDescriber  # noqa: E402
 from ingest_set import rechunk, write  # noqa: E402
 from pydantic import SecretStr  # noqa: E402
 from pydantic_settings import BaseSettings, SettingsConfigDict  # noqa: E402

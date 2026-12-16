@@ -49,6 +49,9 @@ def make_settings(database_url: str = TEST_SERVER, uploads_dir: Path = Path()) -
         api_docs=False,
         uploads_dir=uploads_dir,
         max_upload_mb=1,
+        # No test may reach a real service, whatever is set on this computer.
+        docmind_deepseek_api_key=SecretStr(""),
+        models_url="http://models.invalid",
     )
 
 

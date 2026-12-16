@@ -10,6 +10,7 @@ from typing import Any
 import httpx2
 
 from app.budget import Ledger, Usage
+from app.providers import Service
 
 log = logging.getLogger(__name__)
 
@@ -27,34 +28,6 @@ PROMPT = """\
 MAX_OUTPUT_TOKENS = 1000
 TIMEOUT_SECONDS = 90.0
 ATTEMPTS = 3
-
-
-@dataclass(frozen=True)
-class Service:
-    """Where a model is, and how to tell it not to think first, which costs time and money."""
-
-    url: str
-    model: str
-    # With the project's name: the plain one may be set on a computer for something else, and its
-    # account would be charged.
-    key_name: str
-    no_thinking: dict[str, Any]
-
-
-SERVICES = {
-    "deepseek": Service(
-        url="https://api.deepseek.com/chat/completions",
-        model="deepseek-flash",
-        key_name="DOCMIND_DEEPSEEK_API_KEY",
-        no_thinking={"thinking": {"type": "disabled"}},
-    ),
-    "qwen": Service(
-        url="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-        model="qwen3.7-plus",
-        key_name="DOCMIND_DASHSCOPE_API_KEY",
-        no_thinking={"enable_thinking": False},
-    ),
-}
 
 
 class NoDescription(Exception):
