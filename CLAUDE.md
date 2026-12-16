@@ -17,8 +17,8 @@
 - **用户数据不提交进仓库。** 上传的文件、问题原文、私有评测集都放在 gitignore 掉的 `data/` 下面。
   仓库里只提交逐题的编号和判定结果，以及用公开文档做的演示集。
 - **日志里不记问题原文**，只记次数、耗时、费用和错误类型。
-- **空间过滤必须写在检索查询里面**，不能查完再过滤。每次改检索代码，都要跑跨空间泄露测试（这个测试
-  在 P3 跟检索代码一起写）。
+- **空间过滤必须写在检索查询里面**，不能查完再过滤。每次改检索代码，都要跑跨空间泄露测试
+  （`backend/tests/test_search.py`）；加一种检索方式，就把它加进里面的 `WAYS`。
 - **每个 API 端点都要求登录并检查空间归属**，从 P2 的第一个端点开始。每加一个端点，就同时加上"未登录
   和跨空间访问被拒绝"的测试。
 - **没有出处的回答不能返回给用户。** 出处检查失败就丢弃回答并报错。
@@ -61,6 +61,10 @@
   一遍完整前向来试批大小，单个问题的耗时会翻倍（P0 报告 §4.2）。在线路径直接用 transformers。
 - **CPU 上的重排序很慢**：本机 CPU 4 线程下，bge-reranker-v2-m3 重排 20 块要约 20 秒，base 版约 5.5 秒
   （P0 报告 §4.2）。改检索或部署方案时要把延迟算进去。
+- **bge-m3 只在 `models` 服务里加载一份**（`backend/retrieval/service.py`），后端和 worker 都向它要向量，
+  不要在别的进程里再加载（DECISIONS D-022）。它没有登录，所以不能把端口开到外面。
+- **一批文字按最长的那条补齐**：给模型的文字先按长度排序，再分成小批（`backend/retrieval/bge.py` 的 `batches`）。
+  不排序的话，重排 20 块要慢 2 到 4 倍。
 - **模型文件**：用 `python scripts/download_models.py E:/models` 从 ModelScope 下载，会按 Hugging Face
   公布的 sha256 核对。
 - **`E:/models` 和 `E:/hf-cache` 里有本项目以外的模型**（你的其他项目用的），不要清理或删除。本项目的
@@ -86,9 +90,10 @@ cd backend && uv sync && uv run pytest -q
 # 改了表结构以后：DATABASE_URL 指向测试数据库，先 uv run alembic upgrade head，
 # 再 uv run alembic revision --autogenerate -m "说明"，生成的迁移要自己看一遍
 cd backend && uv run ruff check . && uv run mypy
-# 真的解析器、LibreOffice 和模型（约 2 分钟）：先设 MODELS_DIR=E:/models/docling、
+# 真的解析器、LibreOffice 和模型（约 3 分钟）：先设 MODELS_DIR=E:/models/docling、BGE_DIR=E:/models/BAAI、
 # SOFFICE=E:/LibreOffice/program/soffice.exe，再 uv run --extra ingest pytest -m parsing
 # 把整个评测集入库并检查有没有漏字、位置对不对：见 eval/tools/ingest_set.py 开头
 # 解析指标（算法在 eval/METRICS.md，不能照着结果改）：见 eval/tools/measure_parsing.py 开头
+# 检索方案的比较和延迟：见 eval/tools/measure_retrieval.py、time_search.py 开头，和 docs/reports/P3.md §1.7
 cd frontend && npm install && npm run lint && npm run typecheck && npm test
 ```

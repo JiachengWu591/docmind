@@ -9,8 +9,9 @@ import logging
 import os
 import signal
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import Field, SecretStr
@@ -19,11 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.budget import Ledger, Usage, check_budget, record_usage
 from app.config import DatabaseSettings
 from app.models import FailureReason, FileKind
+from app.passages import passage
 from app.storage import Storage
 from ingest.convert import IngestError
 from ingest.pipeline import Pipeline
 from ingest.queue import LEASE, Job, Queue
 from ingest.vision import SERVICES, VisionDescriber
+from retrieval.client import Embedding, HttpModels, Models, ModelsFailed, ModelsUnavailable
 
 log = logging.getLogger("docmind.worker")
 
@@ -31,6 +34,10 @@ POLL_SECONDS = 2.0
 SWEEP_SECONDS = 3600.0
 # How old something must be before the sweep takes it for a leftover. Longer than any upload.
 LEFTOVER_SECONDS = 24 * 3600.0
+# Passages in one request to the model service.
+EMBED_AT_ONCE = 16
+# How long to wait for the model service in the middle of a document, while it restarts perhaps.
+PATIENCE_SECONDS = 600.0
 
 
 class WorkerSettings(DatabaseSettings):
@@ -40,6 +47,8 @@ class WorkerSettings(DatabaseSettings):
     soffice: str = "soffice"
     # The cores of the server (DECISIONS D-005).
     threads: int = Field(default=4, ge=1)
+    # Where the vectors come from: retrieval/service.py.
+    models_url: str = "http://models:8100"
     max_pages: int = Field(default=500, ge=1)
     # Which service describes pictures, see SERVICES in ingest/vision.py. Empty: none does, and
     # pages with pictures are marked. The key belongs to that service.
@@ -79,18 +88,32 @@ class Worker:
     queue: Queue
     storage: Storage
     pipeline: Pipeline
+    models: Models
     max_seconds: float
     # Ends the process. A thread that hangs in native code cannot be stopped in any other way.
     abort: Callable[[int], None] = os._exit
     renew_seconds: float = LEASE.total_seconds() / 4
+    patience_seconds: float = PATIENCE_SECONDS
+    retry_seconds: float = 5.0
     current: Job | None = None
+    # Old documents whose vectors could not be made; tried again after a restart.
+    not_indexed: set[uuid.UUID] = field(default_factory=set)
 
     async def run(self) -> None:
         last_sweep = -SWEEP_SECONDS
+        waiting = False
         while True:
             if time.monotonic() - last_sweep >= SWEEP_SECONDS:
                 last_sweep = time.monotonic()
                 await self.sweep()
+            # Without vectors no document can be finished, so none is started either.
+            if not await self.models.ready():
+                if not waiting:
+                    log.warning("waiting for the model service")
+                waiting = True
+                await asyncio.sleep(POLL_SECONDS)
+                continue
+            waiting = False
             if not await self.work_once():
                 await asyncio.sleep(POLL_SECONDS)
 
@@ -104,7 +127,7 @@ class Worker:
         """Take one document and finish it. False if there was nothing to do."""
         job = await self.queue.take()
         if job is None:
-            return False
+            return await self._index_some()
         self.current = job
         renewing = asyncio.create_task(self._keep(job))
         try:
@@ -119,13 +142,21 @@ class Worker:
         source = self.storage.original(job.document_id, job.kind)
         converted = None if job.kind is FileKind.PDF else self.storage.new_incoming()
         try:
-            work = asyncio.to_thread(self.pipeline.run, source, job.kind, converted or source)
-            result = await asyncio.wait_for(work, self.max_seconds)
-            stored = await self.queue.finish(job, result, self.storage, converted)
+            async with asyncio.timeout(self.max_seconds):
+                result = await asyncio.to_thread(
+                    self.pipeline.run, source, job.kind, converted or source
+                )
+                texts = [passage(c.heading, c.text, c.description) for c in result.chunks]
+                embeddings = await self._embed(job.document_id, texts)
+            stored = await self.queue.finish(job, result, embeddings, self.storage, converted)
         except TimeoutError:
             await self.queue.fail(job, FailureReason.TIMEOUT)
             log.error("%s: timeout, restarting the worker", job.document_id)
             self.abort(1)
+        except ModelsUnavailable:
+            # This attempt counts: perhaps the service dies of this very document.
+            await self.queue.give_back(job, count=True)
+            log.error("%s: handed back, the model service is gone", job.document_id)
         except IngestError as exc:
             await self.queue.fail(job, exc.reason)
             log.warning("%s: failed, %s", job.document_id, exc.reason.value)
@@ -148,6 +179,45 @@ class Worker:
         finally:
             if converted is not None:
                 converted.unlink(missing_ok=True)
+
+    async def _embed(self, document_id: uuid.UUID, texts: Sequence[str]) -> list[Embedding]:
+        """Vectors for the passages of a document. Waits for a service that is restarting."""
+        embeddings: list[Embedding] = []
+        cut_off = 0
+        give_up = time.monotonic() + self.patience_seconds
+        while len(embeddings) < len(texts):
+            start = len(embeddings)
+            try:
+                embedded = await self.models.embed(texts[start : start + EMBED_AT_ONCE])
+            except ModelsUnavailable as exc:
+                if time.monotonic() > give_up:
+                    raise
+                log.warning("%s: model service: %s", document_id, exc)
+                await asyncio.sleep(self.retry_seconds)
+                continue
+            give_up = time.monotonic() + self.patience_seconds
+            embeddings += embedded.embeddings
+            cut_off += embedded.cut_off
+        if cut_off:
+            log.warning("%s: %d chunks too long for the model, cut off", document_id, cut_off)
+        return embeddings
+
+    async def _index_some(self) -> bool:
+        """Make vectors for chunks that have none, from documents read before P3. A few at a
+        time, so that a new document does not wait for all of them. False if there are none."""
+        unindexed = await self.queue.unindexed(EMBED_AT_ONCE, self.not_indexed)
+        if unindexed is None:
+            return False
+        document_id, passages = unindexed.document_id, unindexed.passages
+        try:
+            embeddings = await self._embed(document_id, list(passages.values()))
+        except (ModelsUnavailable, ModelsFailed) as exc:
+            self.not_indexed.add(document_id)
+            log.error("%s: no vectors, %s", document_id, exc)
+            return True
+        await self.queue.index(document_id, dict(zip(passages, embeddings, strict=True)))
+        log.info("%s: vectors for %d older chunks", document_id, len(passages))
+        return True
 
     async def _keep(self, job: Job) -> None:
         while True:
@@ -192,6 +262,7 @@ async def main() -> None:
             soffice=settings.soffice,
             max_pages=settings.max_pages,
         ),
+        models=HttpModels(settings.models_url.rstrip("/")),
         max_seconds=settings.max_minutes * 60,
     )
     if os.name != "nt":

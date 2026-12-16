@@ -81,14 +81,16 @@ jobs:
       AUTH_SECRET: ci-only-secret-that-is-long-enough
     steps:
       - uses: actions/checkout@v4
-      # The worker's model files, 560 MB. Every file is checked against models.json either way.
+      # Model files: the parser's, 560 MB, and bge-m3, 2.3 GB. Every file is checked against
+      # models.json either way.
       - uses: actions/cache@v4
         with:
-          path: models/docling
-          key: models-${{ hashFiles('scripts/models.json') }}
+          path: models
+          key: models-bge-m3-${{ hashFiles('scripts/models.json') }}
       - run: >-
           python3 scripts/download_models.py --hugging-face --dash-dirs models/docling RapidOcr
           docling-project/docling-layout-heron docling-project/docling-models
+      - run: python3 scripts/download_models.py --hugging-face models BAAI/bge-m3
       - run: docker compose build
       - run: docker compose up -d --wait
       - run: curl --fail --silent http://127.0.0.1:8000/health
@@ -99,10 +101,10 @@ jobs:
             python -m app.cli create-user --email ci@example.com --password-stdin
           SMOKE_PASSWORD=ci-only-password python3 scripts/smoke_upload.py \
             ci@example.com backend/tests/data/slides.pptx
-      - name: Parser, LibreOffice and fonts inside the worker's image
+      - name: Parser, LibreOffice, fonts and bge-m3 inside the worker's image
         run: >-
           docker compose run --rm --no-deps --user root
-          --volume ./backend/tests:/app/tests:ro worker
+          --volume ./backend/tests:/app/tests:ro --volume ./models/BAAI:/bge:ro worker
           sh -c "uv sync --frozen --no-install-project --extra ingest --quiet &&
           pytest -q -m parsing -p no:cacheprovider"
       - if: failure()

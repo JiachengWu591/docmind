@@ -1,6 +1,7 @@
 """The queue and the worker, with a parser that only pretends (no models needed)."""
 
 import asyncio
+import itertools
 import logging
 import os
 import threading
@@ -14,21 +15,24 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import NullPool, func, select, update
+from sqlalchemy import NullPool, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import Settings
 from app.geometry import Region
-from app.models import Chunk, Document, DocumentPage, PageProblem
+from app.models import Chunk, ChunkEmbedding, Document, DocumentPage, PageProblem
+from app.passages import passage
 from app.storage import Storage
 from ingest.blocks import Block, BlockKind, Parsed, ParsedPage
 from ingest.convert import PageSize
 from ingest.pipeline import Pipeline
 from ingest.queue import Job, Queue
 from ingest.worker import Worker
+from retrieval.client import ModelsFailed, ModelsUnavailable
 from tests.conftest import InSession, NewPerson, Person
-from tests.files import Page, make_image, make_pdf
+from tests.fake_models import FakeModels, fake_embedding
+from tests.files import SLIDE, Page, make_image, make_pdf
 
 PRIVATE_TEXT = "words from the document"
 
@@ -63,6 +67,7 @@ class Bench:
 
     url: Any
     storage: Storage
+    models: FakeModels = field(default_factory=FakeModels)
     aborted: list[int] = field(default_factory=list)
 
     @contextmanager
@@ -75,6 +80,7 @@ class Bench:
             queue=queue,
             storage=self.storage,
             pipeline=Pipeline(parser, None, "no-soffice-in-unit-tests", max_pages),
+            models=self.models,
             max_seconds=30,
             abort=self.aborted.append,
         )
@@ -284,7 +290,8 @@ def test_a_document_is_taken_again_after_a_crash(
         pipeline = bench.worker(queue, FakeParser()).pipeline
         source = bench.storage.original(crashed.document_id, crashed.kind)
         result = pipeline.run(source, crashed.kind, source)
-        assert bench.run(queue.finish(crashed, result, bench.storage, None)) is False
+        vectors = [fake_embedding("late")] * len(result.chunks)
+        assert bench.run(queue.finish(crashed, result, vectors, bench.storage, None)) is False
     assert in_session(lambda s: s.scalar(select(func.count()).select_from(Chunk))) == 1
 
 
@@ -435,3 +442,223 @@ def test_the_sweep_deletes_only_old_leftovers(new_person: NewPerson, bench: Benc
         bench.run(bench.worker(queue, FakeParser()).sweep())
     assert {p.name for p in storage.documents.iterdir()} == {document_id, fresh.name}
     assert leftovers(storage) == []
+
+
+# --- Vectors --------------------------------------------------------------------------------------
+
+
+def vectors(in_session: InSession) -> dict[str, Any]:
+    """The text of every chunk and its stored vectors, None if it has none."""
+    query = select(Chunk.text, ChunkEmbedding).outerjoin(ChunkEmbedding).order_by(Chunk.ordinal)
+    rows: Any = in_session(lambda s: s.execute(query))
+    return {text: embedding for text, embedding in rows}
+
+
+def failing(error: Exception, times: int = 1_000_000) -> Callable[[], None]:
+    left = itertools.repeat(error, times)
+
+    def fail() -> None:
+        for exc in left:
+            raise exc
+
+    return fail
+
+
+def test_chunks_are_stored_with_their_vectors(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    upload(new_person(), make_pdf(*[Page(SLIDE)] * 20))
+    assert bench.work(max_pages=20) is True
+    assert [len(texts) for texts in bench.models.embedded] == [16, 4]
+    stored = vectors(in_session)
+    assert len(stored) == 20
+    for text, vector in stored.items():
+        expected = fake_embedding(text)
+        assert vector.sparse.indices() == sorted(expected.sparse)
+        assert list(vector.dense) == pytest.approx(expected.dense, abs=1e-6)
+
+
+def test_vectors_are_made_from_what_a_model_gets_to_read(
+    new_person: NewPerson, bench: Bench
+) -> None:
+    upload(new_person(), make_pdf(Page()))
+    with bench.queue() as queue:
+        worker = bench.worker(queue, FigureParser())
+        worker.pipeline = replace(worker.pipeline, describer=FakeDescriber())
+        bench.run(worker.work_once())
+    labelled = passage(None, "Figure 1\naxis", "Made up by a model.")
+    assert bench.models.embedded == [[labelled]]
+
+
+def test_the_model_service_may_restart_in_between(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    person = new_person()
+    document_id = upload(person, make_pdf(Page()))
+    bench.models.before = failing(ModelsUnavailable("ConnectError"), times=2)
+    with bench.queue() as queue:
+        worker = bench.worker(queue, FakeParser())
+        worker.retry_seconds = 0
+        bench.run(worker.work_once())
+    assert outcome(person, document_id) == ("done", None)
+    assert None not in vectors(in_session).values()
+
+
+def test_no_document_is_done_without_vectors(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    """The service dies of it every time: started over, and given up in the end."""
+    person = new_person()
+    document_id = upload(person, make_pdf(Page()))
+    bench.models.before = failing(ModelsUnavailable("ReadError"))
+    with bench.queue() as queue:
+        worker = bench.worker(queue, FakeParser())
+        worker.patience_seconds = worker.retry_seconds = 0
+        for _ in range(3):
+            assert outcome(person, document_id) == ("queued", None)
+            assert bench.run(worker.work_once()) is True
+        assert bench.run(worker.work_once()) is False
+    assert outcome(person, document_id) == ("failed", "crashed")
+    assert vectors(in_session) == {}
+
+
+def test_the_model_service_cannot_do_it(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    person = new_person()
+    document_id = upload(person, make_pdf(Page()))
+    bench.models.before = failing(ModelsFailed("/embed: HTTP 500"))
+    bench.work()
+    assert outcome(person, document_id) == ("failed", "internal")
+    assert vectors(in_session) == {}
+
+
+def test_a_chunk_the_model_cannot_read_to_its_end_is_logged(
+    new_person: NewPerson, bench: Bench, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    document_id = upload(new_person(), make_pdf(Page()))
+    bench.models.cut_off = 1
+    bench.work()
+    assert f"{document_id}: 1 chunks too long for the model, cut off" in caplog.messages
+
+
+def forget_vectors(in_session: InSession) -> None:
+    """As if the documents had been read before there were any (P2)."""
+    in_session(lambda s: s.execute(delete(ChunkEmbedding)))
+
+
+def test_older_documents_get_their_vectors(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    person = new_person()
+    for pages in (20, 3):
+        upload(person, make_pdf(*[Page(SLIDE)] * pages))
+        bench.work(max_pages=20)
+    before = vectors(in_session)
+    forget_vectors(in_session)
+    newest = upload(person, make_image())
+    bench.models.embedded.clear()
+    with bench.queue() as queue:
+        worker = bench.worker(queue, FakeParser())
+        assert bench.run(worker.work_once()) is True
+        assert outcome(person, newest) == ("done", None), "a new document does not wait for them"
+        bench.models.embedded.clear()
+        while bench.run(worker.work_once()):
+            pass
+    # A few at a time, and never two documents together.
+    assert sorted(len(texts) for texts in bench.models.embedded) == [3, 4, 16]
+    after = vectors(in_session)
+    assert after.keys() == before.keys()
+    for text, vector in before.items():
+        assert list(after[text].dense) == list(vector.dense)
+        assert after[text].sparse == vector.sparse
+
+
+def test_two_workers_make_the_same_vectors(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    upload(new_person(), make_pdf(Page()))
+    bench.work()
+    forget_vectors(in_session)
+
+    async def both() -> None:
+        with bench.queue() as queue:
+            unindexed = await queue.unindexed(16, set())
+            assert unindexed is not None
+            made = {chunk: fake_embedding(text) for chunk, text in unindexed.passages.items()}
+            for _ in range(2):
+                assert await queue.index(unindexed.document_id, made) is True
+
+    bench.run(both())
+    assert None not in vectors(in_session).values()
+
+
+def test_an_older_document_is_deleted_in_the_meantime(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    person = new_person()
+    document_id = upload(person, make_pdf(Page()))
+    bench.work()
+    forget_vectors(in_session)
+    path = f"/spaces/{person.personal_space}/documents/{document_id}"
+
+    def delete_it() -> None:
+        assert person.client.delete(path).status_code == 204
+
+    bench.models.before = delete_it
+    assert bench.work() is True
+    bench.models.before = lambda: None
+    assert bench.work() is False
+    assert vectors(in_session) == {}
+
+
+def test_an_older_document_that_fails_does_not_block_the_others(
+    new_person: NewPerson, bench: Bench, in_session: InSession
+) -> None:
+    person = new_person()
+    for pages in (1, 2):
+        upload(person, make_pdf(*[Page(SLIDE)] * pages))
+        bench.work()
+    forget_vectors(in_session)
+    bench.models.before = failing(ModelsFailed("/embed: HTTP 500"), times=1)
+    with bench.queue() as queue:
+        worker = bench.worker(queue, FakeParser())
+        done = 0
+        while bench.run(worker.work_once()):
+            done += 1
+    assert done == 2
+    assert len(worker.not_indexed) == 1
+    missing: Any = in_session(
+        lambda s: s.scalars(
+            select(Chunk.document_id)
+            .outerjoin(ChunkEmbedding)
+            .where(ChunkEmbedding.chunk_id.is_(None))
+        )
+    )
+    assert set(missing) == worker.not_indexed
+
+
+def test_nothing_is_started_before_the_models_are_there(
+    new_person: NewPerson, bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ingest.worker.POLL_SECONDS", 0.01)
+    person = new_person()
+    document_id = upload(person, make_pdf(Page()))
+    bench.models.is_ready = False
+
+    async def wait_for(status: str) -> None:
+        async with asyncio.timeout(20):
+            while (await asyncio.to_thread(outcome, person, document_id))[0] != status:
+                await asyncio.sleep(0.01)
+
+    async def work() -> None:
+        with bench.queue() as queue:
+            running = asyncio.create_task(bench.worker(queue, FakeParser()).run())
+            await asyncio.sleep(0.2)
+            assert await asyncio.to_thread(outcome, person, document_id) == ("queued", None)
+            bench.models.is_ready = True
+            await wait_for("done")
+            running.cancel()
+
+    bench.run(work())

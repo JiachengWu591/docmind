@@ -42,7 +42,7 @@ def files_of(app: FastAPI) -> list[str]:
 
 
 async def ingest_by_hand(session: AsyncSession, document_id: str, with_file: Storage) -> None:
-    """What a worker leaves behind, vectors (P3) and the converted PDF included."""
+    """What a worker leaves behind, vectors and the converted PDF included."""
     document = await session.get_one(Document, uuid.UUID(document_id))
     document.status = DocumentStatus.DONE
     session.add(

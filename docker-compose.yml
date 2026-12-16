@@ -1,6 +1,6 @@
 # docmind: every service in one stack. `docker compose up -d` starts it all.
 # Secrets come from .env, which is never committed; copy .env.example to .env first.
-# The worker needs model files, about 560 MB, see MODELS_DIR in .env.example.
+# Model files are not in the images: see MODELS_DIR (560 MB) and BGE_DIR (2.3 GB) in .env.example.
 
 services:
   db:
@@ -46,6 +46,24 @@ services:
       retries: 6
     restart: unless-stopped
 
+  # bge-m3, loaded once for everybody. Texts go in, numbers come out; it stores nothing.
+  models:
+    build:
+      context: ./backend
+      target: worker
+    command: ["python", "-m", "retrieval.service"]
+    volumes:
+      - ${BGE_DIR:-./models/BAAI}:/bge:ro
+    # It has no login. So it is only reachable from the services in this network, and has no way
+    # out to the internet either.
+    networks: [models]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: unless-stopped
+
   # Reads uploaded documents, one at a time.
   worker:
     build:
@@ -60,7 +78,10 @@ services:
     volumes:
       - uploads:/data/uploads
       - ${MODELS_DIR:-./models/docling}:/models:ro
+    networks: [default, models]
     depends_on:
+      models:
+        condition: service_healthy
       # The backend has brought the database up to date by then.
       backend:
         condition: service_healthy
@@ -76,6 +97,10 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
+
+networks:
+  models:
+    internal: true
 
 volumes:
   pgdata:

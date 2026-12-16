@@ -1,5 +1,6 @@
 # Two images: `api` answers requests, `worker` reads documents. The worker is much larger: it
 # has the parser, PyTorch and LibreOffice. Both run as the same user, they share the uploads.
+# The model service (retrieval/service.py) uses the worker's image, with another command.
 FROM python:3.12-slim AS base
 
 COPY --from=ghcr.io/astral-sh/uv:0.7.11 /uv /uvx /bin/
@@ -31,6 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 COPY app ./app
 COPY ingest ./ingest
+COPY retrieval ./retrieval
 
 USER docmind
 # Model files are mounted at /models, see scripts/download_models.py.

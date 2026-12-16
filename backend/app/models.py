@@ -267,7 +267,11 @@ class Chunk(Base):
 
 
 class ChunkEmbedding(Base):
-    """The vectors of a chunk, from bge-m3 (DECISIONS D-004). Filled in P3."""
+    """The vectors of a chunk, from bge-m3 (DECISIONS D-004), made from app.passages.passage().
+
+    Vectors of different models cannot be compared. After changing the model, empty this table:
+    the worker then makes all of them again.
+    """
 
     __tablename__ = "chunk_embeddings"
 

@@ -23,6 +23,8 @@ ingest = [
     "docling-slim[convert-core,feat-ocr-rapidocr,format-pdf,models-local]>=2.157,<2.158",
     "torch>=2.14",
     "torchvision",
+    # Docling brings it along, but retrieval/bge.py uses it directly.
+    "transformers>=5.0",
 ]
 
 [dependency-groups]
@@ -76,11 +78,18 @@ options = "check --fix REVISION_SCRIPT_FILENAME"
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "ingest", "migrations", "tests"]
+files = ["app", "ingest", "migrations", "retrieval", "tests"]
 
 [[tool.mypy.overrides]]
 # Treated as untyped even when installed: CI checks the code without the `ingest` extra.
-module = ["docling.*", "rapidocr.*", "pypdfium2.*", "pgvector.*"]
+module = [
+    "docling.*",
+    "pgvector.*",
+    "pypdfium2.*",
+    "rapidocr.*",
+    "torch.*",
+    "transformers.*",
+]
 follow_imports = "skip"
 ignore_missing_imports = true
 
@@ -93,7 +102,8 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # Unit tests run offline. Two kinds of tests only run when asked for:
 #   uv run pytest -m integration    calls real LLMs or external APIs
-#   uv run pytest -m parsing        real parser, LibreOffice and models, see tests/test_parsing.py
+#   uv run pytest -m parsing        real parser, LibreOffice and models, see test_parsing.py
+#                                   and test_bge.py in tests/
 addopts = "-m 'not integration and not parsing'"
 markers = [
     "integration: calls real external services; excluded by default",
