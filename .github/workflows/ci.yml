@@ -81,6 +81,13 @@ jobs:
       AUTH_SECRET: ci-only-secret-that-is-long-enough
     steps:
       - uses: actions/checkout@v4
+      # The models and the images together do not fit on the runner's disk. These toolchains come
+      # with the runner and nothing here uses them.
+      - name: Make room on the disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
       # Model files: the parser's, 560 MB, and bge-m3, 2.3 GB. Every file is checked against
       # models.json either way.
       - uses: actions/cache@v4
