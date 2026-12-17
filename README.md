@@ -8,6 +8,9 @@ highlighted.*
 > v0.1.0 goal. Numbers appear in this README only after they have been measured, and
 > `eval/verify.py` makes every one of them again from committed per-question results.
 > Design and acceptance criteria: [PROJECT_SPEC.md](PROJECT_SPEC.md) (Chinese).
+>
+> There is no hosted version. docmind is meant to run on your own computer with Docker, with your
+> own API key; how to set it up will be documented here for v0.1.0.
 
 ## What v0.1.0 will do
 
@@ -73,7 +76,7 @@ Uploaded files, question text and the private evaluation set never enter this re
 record counts, timing, cost and error types, not questions; only daily totals of those, with no
 user identifiers, are committed. Answering calls an external LLM API,
 so the relevant passages are sent to it; exactly what goes where will be documented in
-`docs/PRIVACY.md` before launch.
+`docs/PRIVACY.md` for v0.1.0.
 
 ## Known limits, stated in advance
 
