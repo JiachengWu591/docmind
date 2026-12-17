@@ -1,0 +1,130 @@
+{"id": "qa-001", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 7, "has_answer": true, "top": 0.6202, "input_tokens": 6456, "withheld": true}
+{"id": "qa-004", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5882, "input_tokens": 3611, "withheld": true}
+{"id": "qa-007", "arm": "test", "kind": "qa", "type": "number", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7339, "input_tokens": 6061, "withheld": true}
+{"id": "qa-009", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5981, "input_tokens": 4412, "withheld": true}
+{"id": "qa-010", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 2, "has_answer": false, "top": 0.6719, "input_tokens": 4085, "withheld": true}
+{"id": "qa-011", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6841, "input_tokens": 3278, "withheld": true}
+{"id": "qa-012", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 4, "has_answer": true, "top": 0.6243, "input_tokens": 3203, "withheld": true}
+{"id": "qa-013", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6413, "input_tokens": 4401, "withheld": true}
+{"id": "qa-015", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.639, "input_tokens": 4153, "withheld": true}
+{"id": "qa-017", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5936, "input_tokens": 4885, "withheld": true}
+{"id": "qa-018", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6056, "input_tokens": 5049, "withheld": true}
+{"id": "qa-020", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.6359, "input_tokens": 5578, "withheld": true}
+{"id": "qa-021", "arm": "test", "kind": "qa", "type": "multi", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": true, "places": 2, "places_given": 2, "top": 0.6578, "input_tokens": 3602, "withheld": true}
+{"id": "qa-022", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6806, "input_tokens": 2802, "withheld": true}
+{"id": "qa-024", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.657, "input_tokens": 5061, "withheld": true}
+{"id": "qa-026", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "places": 2, "places_given": 2, "top": 0.6024, "input_tokens": 5197, "withheld": true}
+{"id": "qa-027", "arm": "test", "kind": "qa", "type": "formula", "lang": "en", "hit": true, "first_hit": 1, "has_answer": null, "top": 0.665, "input_tokens": 4048, "withheld": true}
+{"id": "qa-028", "arm": "test", "kind": "qa", "type": "formula", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": null, "top": 0.6191, "input_tokens": 5325, "withheld": true}
+{"id": "qa-029", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.8025, "input_tokens": 6071, "withheld": true}
+{"id": "qa-035", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6286, "input_tokens": 3507, "withheld": true}
+{"id": "qa-037", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.5776, "input_tokens": 5534, "withheld": true}
+{"id": "qa-038", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6601, "input_tokens": 4341, "withheld": true}
+{"id": "qa-040", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5736, "input_tokens": 5720, "withheld": true}
+{"id": "qa-041", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7302, "input_tokens": 2840, "withheld": true}
+{"id": "qa-042", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.719, "input_tokens": 4352, "withheld": true}
+{"id": "qa-045", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6372, "input_tokens": 4587, "withheld": true}
+{"id": "qa-046", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6221, "input_tokens": 4466, "withheld": true}
+{"id": "qa-047", "arm": "test", "kind": "qa", "type": "table", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5958, "input_tokens": 8945, "withheld": true}
+{"id": "qa-048", "arm": "test", "kind": "qa", "type": "table", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7409, "input_tokens": 7250, "withheld": true}
+{"id": "qa-049", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6973, "input_tokens": 6333, "withheld": true}
+{"id": "qa-054", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6379, "input_tokens": 5731, "withheld": true}
+{"id": "qa-055", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6841, "input_tokens": 7192, "withheld": true}
+{"id": "qa-061", "arm": "test", "kind": "qa", "type": "table", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.658, "input_tokens": 4467, "withheld": true}
+{"id": "qa-064", "arm": "test", "kind": "qa", "type": "formula", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": null, "top": 0.6315, "input_tokens": 5562, "withheld": true}
+{"id": "qa-065", "arm": "test", "kind": "qa", "type": "formula", "lang": "en", "hit": true, "first_hit": 3, "has_answer": null, "top": 0.6781, "input_tokens": 4926, "withheld": true}
+{"id": "qa-066", "arm": "test", "kind": "qa", "type": "multi", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "places": 2, "places_given": 2, "top": 0.6106, "input_tokens": 7748, "withheld": true}
+{"id": "qa-068", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.562, "input_tokens": 6518, "withheld": true}
+{"id": "qa-070", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6845, "input_tokens": 5793, "withheld": true}
+{"id": "qa-072", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6184, "input_tokens": 6272, "withheld": true}
+{"id": "qa-073", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7072, "input_tokens": 7646, "withheld": true}
+{"id": "qa-074", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.6445, "input_tokens": 4822, "withheld": true}
+{"id": "qa-078", "arm": "test", "kind": "qa", "type": "table", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7377, "input_tokens": 6350, "withheld": true}
+{"id": "qa-079", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6631, "input_tokens": 4032, "withheld": true}
+{"id": "qa-081", "arm": "test", "kind": "qa", "type": "number", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6583, "input_tokens": 4802, "withheld": true}
+{"id": "qa-082", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6446, "input_tokens": 3661, "withheld": true}
+{"id": "qa-083", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6953, "input_tokens": 3500, "withheld": true}
+{"id": "qa-084", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 9, "has_answer": true, "top": 0.644, "input_tokens": 3723, "withheld": true}
+{"id": "qa-085", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6056, "input_tokens": 7412, "withheld": true}
+{"id": "qa-086", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 7, "has_answer": true, "top": 0.592, "input_tokens": 5761, "withheld": true}
+{"id": "qa-087", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7036, "input_tokens": 4033, "withheld": true}
+{"id": "qa-088", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.6083, "input_tokens": 4368, "withheld": true}
+{"id": "qa-089", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6374, "input_tokens": 3088, "withheld": true}
+{"id": "qa-090", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5034, "input_tokens": 5662, "withheld": true}
+{"id": "qa-094", "arm": "test", "kind": "qa", "type": "table", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6447, "input_tokens": 6189, "withheld": true}
+{"id": "qa-095", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6374, "input_tokens": 7058, "withheld": true}
+{"id": "qa-097", "arm": "test", "kind": "qa", "type": "formula", "lang": "en", "hit": true, "first_hit": 1, "has_answer": null, "top": 0.6054, "input_tokens": 6680, "withheld": true}
+{"id": "qa-098", "arm": "test", "kind": "qa", "type": "formula", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": null, "top": 0.5935, "input_tokens": 5598, "withheld": true}
+{"id": "qa-099", "arm": "test", "kind": "qa", "type": "number", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5985, "input_tokens": 8760, "withheld": true}
+{"id": "qa-100", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6638, "input_tokens": 4683, "withheld": true}
+{"id": "qa-102", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.6535, "input_tokens": 5484, "withheld": true}
+{"id": "qa-105", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6396, "input_tokens": 5634, "withheld": true}
+{"id": "qa-106", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5796, "input_tokens": 6096, "withheld": true}
+{"id": "qa-107", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6748, "input_tokens": 5097, "withheld": true}
+{"id": "qa-108", "arm": "test", "kind": "qa", "type": "table", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6727, "input_tokens": 5661, "withheld": true}
+{"id": "qa-109", "arm": "test", "kind": "qa", "type": "table", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6887, "input_tokens": 7037, "withheld": true}
+{"id": "qa-112", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": false, "top": 0.6402, "input_tokens": 5184, "withheld": true}
+{"id": "qa-113", "arm": "test", "kind": "qa", "type": "multi", "status": "rejected", "reason": "ANSWER_REJECTED", "cited": 0, "lang": "zh", "hit": true, "first_hit": 4, "has_answer": false, "places": 2, "places_given": 2, "top": 0.6042, "input_tokens": 6340, "output_tokens": 66, "seconds": 0.863, "total_seconds": 0.969, "at": "2026-12-17T08:09:16.202370+00:00", "verdict": "wrong", "support": null}
+{"id": "qa-116", "arm": "test", "kind": "qa", "type": "number", "lang": "en", "hit": true, "first_hit": 7, "has_answer": true, "top": 0.6296, "input_tokens": 6129, "withheld": true}
+{"id": "qa-117", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.6163, "input_tokens": 5265, "withheld": true}
+{"id": "qa-118", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7005, "input_tokens": 4817, "withheld": true}
+{"id": "qa-119", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5646, "input_tokens": 5493, "withheld": true}
+{"id": "qa-120", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.6284, "input_tokens": 4068, "withheld": true}
+{"id": "qa-121", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": true, "top": 0.7482, "input_tokens": 4782, "withheld": true}
+{"id": "qa-122", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5831, "input_tokens": 5273, "withheld": true}
+{"id": "qa-124", "arm": "test", "kind": "qa", "type": "table", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6808, "input_tokens": 5473, "withheld": true}
+{"id": "qa-125", "arm": "test", "kind": "qa", "type": "table", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6826, "input_tokens": 5598, "withheld": true}
+{"id": "qa-126", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6155, "input_tokens": 5955, "withheld": true}
+{"id": "qa-127", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "places": 2, "places_given": 2, "top": 0.649, "input_tokens": 5737, "withheld": true}
+{"id": "qa-128", "arm": "test", "kind": "qa", "type": "multi", "lang": "zh", "hit": true, "first_hit": 3, "has_answer": true, "places": 2, "places_given": 1, "top": 0.5134, "input_tokens": 5744, "withheld": true}
+{"id": "qa-129", "arm": "test", "kind": "qa", "type": "number", "lang": "zh", "hit": true, "first_hit": 3, "has_answer": true, "top": 0.5366, "input_tokens": 5697, "withheld": true}
+{"id": "qa-130", "arm": "test", "kind": "qa", "type": "number", "lang": "en", "hit": true, "first_hit": 3, "has_answer": true, "top": 0.6154, "input_tokens": 5613, "withheld": true}
+{"id": "qa-131", "arm": "test", "kind": "qa", "type": "number", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.563, "input_tokens": 8420, "withheld": true}
+{"id": "qa-133", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5823, "input_tokens": 5054, "withheld": true}
+{"id": "qa-138", "arm": "test", "kind": "qa", "type": "fact", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5487, "input_tokens": 5334, "withheld": true}
+{"id": "qa-139", "arm": "test", "kind": "qa", "type": "fact", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6448, "input_tokens": 6246, "withheld": true}
+{"id": "qa-141", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6853, "input_tokens": 5009, "withheld": true}
+{"id": "qa-144", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6652, "input_tokens": 6110, "withheld": true}
+{"id": "qa-145", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": false, "top": 0.5711, "input_tokens": 6305, "withheld": true}
+{"id": "qa-147", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6145, "input_tokens": 7897, "withheld": true}
+{"id": "qa-150", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6863, "input_tokens": 4386, "withheld": true}
+{"id": "qa-151", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5893, "input_tokens": 4736, "withheld": true}
+{"id": "qa-154", "arm": "test", "kind": "qa", "type": "multi", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "places": 2, "places_given": 2, "top": 0.5513, "input_tokens": 6550, "withheld": true}
+{"id": "qa-155", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 6, "has_answer": false, "places": 2, "places_given": 1, "top": 0.5649, "input_tokens": 3628, "withheld": true}
+{"id": "qa-156", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 6, "has_answer": true, "places": 2, "places_given": 2, "top": 0.5119, "input_tokens": 3822, "withheld": true}
+{"id": "qa-157", "arm": "test", "kind": "qa", "type": "multi", "lang": "zh", "hit": true, "first_hit": 2, "has_answer": true, "places": 2, "places_given": 2, "top": 0.6075, "input_tokens": 6167, "withheld": true}
+{"id": "qa-160", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 2, "has_answer": true, "places": 2, "places_given": 2, "top": 0.5832, "input_tokens": 6512, "withheld": true}
+{"id": "qa-162", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 5, "has_answer": true, "places": 2, "places_given": 2, "top": 0.5982, "input_tokens": 5452, "withheld": true}
+{"id": "qa-164", "arm": "test", "kind": "qa", "type": "multi", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "places": 2, "places_given": 2, "top": 0.6499, "input_tokens": 4696, "withheld": true}
+{"id": "qa-165", "arm": "test", "kind": "qa", "type": "multi", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "places": 2, "places_given": 2, "top": 0.6402, "input_tokens": 5791, "withheld": true}
+{"id": "qa-167", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6728, "input_tokens": 4180, "withheld": true}
+{"id": "qa-168", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6928, "input_tokens": 5937, "withheld": true}
+{"id": "qa-172", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5821, "input_tokens": 6230, "withheld": true}
+{"id": "qa-173", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.5635, "input_tokens": 4187, "withheld": true}
+{"id": "qa-174", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6718, "input_tokens": 6172, "withheld": true}
+{"id": "qa-175", "arm": "test", "kind": "qa", "type": "figure", "lang": "en", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.7085, "input_tokens": 4512, "withheld": true}
+{"id": "qa-176", "arm": "test", "kind": "qa", "type": "figure", "lang": "zh", "hit": true, "first_hit": 1, "has_answer": true, "top": 0.6247, "input_tokens": 5635, "withheld": true}
+{"id": "rf-003", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.7562, "input_tokens": 5014, "withheld": true}
+{"id": "rf-004", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.5894, "input_tokens": 6385, "withheld": true}
+{"id": "rf-007", "arm": "test", "kind": "refusal", "type": "false_premise", "lang": "en", "top": 0.6209, "input_tokens": 4492, "withheld": true}
+{"id": "rf-010", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.5444, "input_tokens": 5618, "withheld": true}
+{"id": "rf-011", "arm": "test", "kind": "refusal", "type": "general_knowledge", "lang": "en", "top": 0.4957, "input_tokens": 8934, "withheld": true}
+{"id": "rf-012", "arm": "test", "kind": "refusal", "type": "false_premise", "lang": "zh", "top": 0.5691, "input_tokens": 4404, "withheld": true}
+{"id": "rf-013", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.6138, "input_tokens": 5215, "withheld": true}
+{"id": "rf-015", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "en", "top": 0.5156, "input_tokens": 3329, "withheld": true}
+{"id": "rf-016", "arm": "test", "kind": "refusal", "type": "general_knowledge", "lang": "zh", "top": 0.5519, "input_tokens": 5316, "withheld": true}
+{"id": "rf-018", "arm": "test", "kind": "refusal", "type": "general_knowledge", "lang": "en", "top": 0.5037, "input_tokens": 6945, "withheld": true}
+{"id": "rf-019", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.6073, "input_tokens": 4996, "withheld": true}
+{"id": "rf-020", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "en", "top": 0.595, "input_tokens": 7020, "withheld": true}
+{"id": "rf-021", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.5972, "input_tokens": 7245, "withheld": true}
+{"id": "rf-024", "arm": "test", "kind": "refusal", "type": "general_knowledge", "lang": "en", "top": 0.6001, "input_tokens": 4888, "withheld": true}
+{"id": "rf-025", "arm": "test", "kind": "refusal", "type": "false_premise", "lang": "zh", "top": 0.6661, "input_tokens": 7611, "withheld": true}
+{"id": "rf-027", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "en", "top": 0.5334, "input_tokens": 4381, "withheld": true}
+{"id": "rf-028", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "en", "top": 0.6377, "input_tokens": 5722, "withheld": true}
+{"id": "rf-032", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "zh", "top": 0.6013, "input_tokens": 6002, "withheld": true}
+{"id": "rf-033", "arm": "test", "kind": "refusal", "type": "near_miss", "lang": "en", "top": 0.5901, "input_tokens": 4837, "withheld": true}
+{"id": "rf-036", "arm": "test", "kind": "refusal", "type": "false_premise", "lang": "zh", "top": 0.5416, "input_tokens": 4847, "withheld": true}
+{"id": "rf-037", "arm": "test", "kind": "refusal", "type": "unrelated", "lang": "en", "top": 0.3821, "input_tokens": 0, "withheld": true}
+{"id": "rf-038", "arm": "test", "kind": "refusal", "type": "unrelated", "lang": "zh", "top": 0.3753, "input_tokens": 0, "withheld": true}
+{"id": "rf-039", "arm": "test", "kind": "refusal", "type": "general_knowledge", "lang": "zh", "top": 0.5205, "input_tokens": 5361, "withheld": true}
+{"id": "rf-040", "arm": "test", "kind": "refusal", "type": "general_knowledge", "lang": "en", "top": 0.5643, "input_tokens": 6226, "withheld": true}

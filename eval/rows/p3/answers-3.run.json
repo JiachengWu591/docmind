@@ -1,0 +1,37 @@
+{
+ "frozen": "ac0f3c804609515c9b845e39c0cc2ff59b2b8a2713519e5636cb6ba1125027c0",
+ "release": "项目所有者，2026-12-16：「保持做法，提交推送并跑 test」",
+ "started": [
+  "2026-12-17T08:01:21.437958+00:00"
+ ],
+ "finished": "2026-12-17T08:10:28.504867+00:00",
+ "versions": [
+  {
+   "at": "2026-12-17T08:08:21.935353+00:00",
+   "version": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  {
+   "at": "2026-12-17T08:10:28.504821+00:00",
+   "version": "73542ed2c8053d571c85d712aa4ac397"
+  }
+ ],
+ "breaks": [],
+ "passages": 20,
+ "answers_without_usage": 0,
+ "failed": {
+  "rejected": 1,
+  "error": 0
+ },
+ "seconds": [
+  0.653,
+  1.614
+ ],
+ "total_seconds": [
+  0.769,
+  1.734,
+  2.466
+ ],
+ "output_tokens": 32.6,
+ "cost_off": 0.005462,
+ "cost_peak": 0.010925
+}
