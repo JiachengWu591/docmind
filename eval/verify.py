@@ -16,8 +16,9 @@ It checks that
 5. the numbers in the README are the ones made here.
 
 Not in the rows, so not checked: how long a search alone takes and what the services need of memory
-(P3 report section 1.4), reading 100 scanned pages (P2 report section 3.4), and what was judged by
-reading, such as why an answer was wrong.
+(P3 report section 1.4), reading 100 scanned pages (P2 report section 3.4), Recall@5 on dev with the
+descriptions on (P3 report sections 3.2 and 3.9), and what was judged by reading, such as why an
+answer on dev was wrong.
 """
 
 from __future__ import annotations
@@ -361,7 +362,9 @@ def trial_table(rows: Rows) -> Table:
 
 def automatic_table(rows: Rows) -> Table:
     """What is known before anybody has judged (METRICS section 13)."""
-    test, notes = rows.read("p3/answers-3.jsonl"), rows.notes("p3/answers-3.run.json")
+    test = rows.read("p3/answers-3.jsonl")
+    # While the rows are withheld, only the run can say how long they took and what they cost.
+    notes = am.summary(test) if am.has_verdicts(test) else rows.notes("p3/answers-3.run.json")
     found = am.measured(test)
     recall = found.recall_at_5
     if recall is None:
@@ -401,11 +404,56 @@ def verdict_table(rows: Rows) -> Table:
             "拒答率", *(s.refusals.text() for s in both), "≥ 80%", met[final.refusals.value >= 0.8]
         ),
         line("其中只算“资料里没有”", *(s.plain_refusals for s in both), "没有", "–"),
-        line("部分对", *(s.partial for s in both), "没有", "–"),
-        line("给了回答但错了", *(s.wrong_answer for s in both), "没有", "–"),
-        line("说资料里没有", *(s.wrong_refusal for s in both), "没有", "–"),
     ]
     return Table(P3, "§3 test：判完才知道的", lines)
+
+
+def all_given(row: am.Row) -> bool:
+    """Whether every place with a part of the answer was among the passages. By page, as Recall@5:
+    of a page that was given, the passage may still lack the words."""
+    if row["type"] == "multi":
+        return bool(row["places_given"] == row["places"])
+    return bool(row["hit"])
+
+
+def not_right_table(rows: Rows) -> Table:
+    """The only reasons looked for on test (METRICS section 13): what a program can tell."""
+    bad = [row for row in am.of(rows.read("p3/answers-3.jsonl"), "qa") if not am.is_right(row)]
+    lines = [line("没答对的问答题", "需要的块没有全部给到", "都给到了", "合计")]
+    does: dict[str, Callable[[am.Row], bool]] = {
+        "给了回答，部分对": lambda row: row["status"] == "answered" and row["verdict"] == "partial",
+        "给了回答，错": lambda row: row["status"] == "answered" and row["verdict"] == "wrong",
+        "说资料里没有": lambda row: row["status"] == "not_found",
+        "被出处检查丢弃": lambda row: row["status"] == "rejected",
+        "服务报错": lambda row: row["status"] == "error",
+    }
+    for label, is_so in does.items():
+        part = [row for row in bad if is_so(row)]
+        cells = []
+        for given in (False, True):
+            ids = [row["id"] for row in part if all_given(row) is given]
+            cells.append(f"{len(ids)}（{'、'.join(ids)}）" if ids else "0")
+        if part:
+            lines.append(line(label, *cells, len(part)))
+    missing = sum(not all_given(row) for row in bad)
+    lines.append(line("合计", missing, len(bad) - missing, len(bad)))
+    return Table(P3, "§3 test：没答对的题", lines)
+
+
+def second_look_table(rows: Rows) -> Table:
+    """Every verdict the owner changed, and what the second rater had said."""
+    words = {"right": "对", "partial": "部分对", "wrong": "错"}
+    sources = {True: "支持", False: "不支持", None: "–"}
+    lines = [line("题", "题型", "第一次判", "第二评分人", "再看以后")]
+    for row in rows.read("p3/answers-3.jsonl"):
+        if "first" not in row:
+            continue
+        final = {"verdict": row["verdict"].removesuffix("_correction"), "support": row["support"]}
+        if final != row["first"]:
+            said = (row["first"], row["rater"], final)
+            cells = (f"{words[one['verdict']]}，{sources[one['support']]}" for one in said)
+            lines.append(line(row["id"], row["type"], *cells))
+    return Table(P3, "§3 test：再看以后改了的题", lines)
 
 
 def group_table(rows: Rows) -> Table:
@@ -435,6 +483,26 @@ def agreement_table(rows: Rows) -> Table:
     return Table(P3, "§3 test：两边的一致程度", lines)
 
 
+def dev_table(rows: Rows) -> Table:
+    """Side by side with the same method on dev. Not a comparison: other questions, other judges."""
+    both = [rows.arm(2, "on"), rows.read("p3/answers-3.jsonl")]
+    said, found = [am.judged(arm) for arm in both], [am.measured(arm) for arm in both]
+    given = [share(row["hit"] for row in am.of(arm, "qa")) for arm in both]
+    costs = (f"{m.cost_off or 0:.4f} / {m.cost_peak or 0:.4f}" for m in found)
+    lines = [
+        line("同一套做法", "dev", "test"),
+        line("答案正确率", *(s.right.text() for s in said)),
+        line("引用准确率", *(s.support.text() for s in said if s.support)),
+        line("拒答率", *(s.refusals.text() for s in said)),
+        line("其中只算“资料里没有”", *(s.plain_refusals for s in said)),
+        line("给大模型的 20 块里有答案页", *given),
+        line("综合题，每一处都给到了", *(m.all_places for m in found)),
+        line("提问到答案，中位数 / p95（秒）", *(seconds(m.total_seconds) for m in found)),
+        line("每题费用，空闲 / 高峰（元）", *costs),
+    ]
+    return Table(P3, "§3 test：和 dev 并排", lines)
+
+
 def all_tables(rows: Rows) -> list[Table]:
     made: list[Callable[[Rows], Table]] = [
         parsing_gates, ocr_table, tables_table, findable_table, describer_table,
@@ -444,7 +512,8 @@ def all_tables(rows: Rows) -> list[Table]:
     if rows.exists("p3/answers-3.jsonl"):
         made.append(automatic_table)
         if am.has_verdicts(rows.read("p3/answers-3.jsonl")):
-            made += [verdict_table, group_table, agreement_table]
+            made += [verdict_table, not_right_table, second_look_table]
+            made += [group_table, agreement_table, dev_table]
     return [make(rows) for make in made]
 
 
@@ -493,6 +562,8 @@ def readme_block(rows: Rows) -> str:
         marks += [met[slow <= 8], met[cost <= 0.05]]
     for (name, target), result, mark in zip(names, results, marks, strict=True):
         lines.append(f"| {name} (test set) | {target} | {result} | {mark} |")
+    if test and am.has_verdicts(test):
+        lines += ["", *readme_judging(test)]
     dev = rows.arm(2, "on")
     said, found = am.judged(dev), am.measured(dev)
     lines += [
@@ -504,6 +575,50 @@ def readme_block(rows: Rows) -> str:
         " These numbers are biased upwards: the settings were picked on the same questions.",
     ]
     return "\n".join(lines)
+
+
+def readme_judging(test: Sequence[Row]) -> list[str]:
+    """How the verdicts on the test set came about (DECISIONS D-006: before and after)."""
+    before, judged = am.at_first(test), [row for row in test if "first" in row]
+    first, final = am.judged(before), am.judged(test)
+    failed = am.measured(test).failed
+    if first.support is None or final.support is None:
+        raise ValueError("nobody has judged the sources")
+
+    def plain_verdict(row: am.Row) -> tuple[str, bool | None]:
+        return row["verdict"].removesuffix("_correction"), row["support"]
+
+    pairs = zip(test, before, strict=True)
+    changed = [row for row, old in pairs if plain_verdict(row) != plain_verdict(old)]
+    followed = sum(plain_verdict(row) == plain_verdict(row["rater"]) for row in changed)
+    as_claude = "all" if followed == len(changed) else followed
+    qa = am.of(test, "qa")
+    said = agreement(as_verdicts(qa, "first"), as_verdicts(qa, "rater"))
+
+    def agreed(name: str) -> str:
+        kappa = said[name]["kappa"]
+        number = "not defined" if kappa is None else f"{kappa:.2f}"
+        return f"{said[name]['agreed']} of {said[name]['pairs']}, Cohen's κ {number}"
+
+    all_passed = first.support.part == first.support.whole
+    lines = [
+        "How the test answers were judged:",
+        "",
+        f"- The author judged {len(judged)} of the {len(test)} answers. Not judged, and counted as"
+        f" wrong: {failed['rejected']} dropped by the check of the citations, {failed['error']}"
+        " failed. Claude judged the same answers independently.",
+        f"- At first the author found {first.right.part} of {first.right.whole} right, and"
+        f" {first.support.part} of {first.support.whole} supported by the cited pages. Claude"
+        f" agreed on right or not in {agreed('verdict')}; on the support in {agreed('support')}."
+        + (" With one rater passing everything, that last κ says nothing." if all_passed else ""),
+        "- Where the two differed, the author looked again, with both verdicts in view, and changed"
+        f" {len(changed)}, {as_claude} of them to what Claude had said. The table shows the"
+        " verdicts after that. **Answers both had passed were not checked by a third person.**",
+        f"- Of the {final.refusals.part} right about what is not in the documents,"
+        f" {final.plain_refusals.part} just say so. The others gave an answer that says so in other"
+        " words or corrects the question.",
+    ]
+    return lines
 
 
 def with_block(readme: str, block: str) -> str:
@@ -546,6 +661,21 @@ def check_files(repo: Path) -> list[str]:
         if notes[name] != found.get(f"p3/{name}"):
             problems.append(f"eval/rows/p3/{name}：和 answers.run.json 记的不一样")
     return problems
+
+
+def check_summary(repo: Path) -> list[str]:
+    """The run on test wrote down its sums before its rows could be shown. They must still fit."""
+    rows = Rows(repo)
+    if not rows.exists("p3/answers-3.jsonl"):
+        return []
+    test, notes = rows.read("p3/answers-3.jsonl"), rows.notes("p3/answers-3.run.json")
+    if not am.has_verdicts(test):
+        return []
+    return [
+        f"eval/rows/p3/answers-3.jsonl：{name} 和 answers-3.run.json 记的不一样"
+        for name, value in am.summary(test).items()
+        if notes[name] != value
+    ]
 
 
 def check_questions(repo: Path) -> list[str]:
@@ -622,7 +752,7 @@ def check(repo: Path) -> list[str]:
     problems = check_files(repo)
     if any("文件没有了" in problem for problem in problems):
         return problems  # the rest would fall over them
-    for part in (check_questions, check_definition, check_reports, check_readme):
+    for part in (check_summary, check_questions, check_definition, check_reports, check_readme):
         problems += part(repo)
     return problems
 

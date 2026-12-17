@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 import verify
-from evalset.answer_metrics import TYPES
+from evalset.answer_metrics import TYPES, summary
 from evalset.frozen import digest
 
 NEEDED = ["eval/rows", "eval/locks", "eval/METRICS.md", "README.md", verify.P2, verify.P3]
@@ -72,6 +72,10 @@ def remove_last_row(repo: Path) -> None:
         (replace(verify.P3, "| 部分对 | 7 | 7 | 5 |", "| 部分对 | 7 | 7 | 4 |"), "没有这一行"),
         (replace(verify.P2, "**67.2%** | 25 |", "**76.2%** | 25 |"), "没有这一行"),
         (replace("README.md", "**28.5%**", "**5.0%**"), "README.md：数字"),
+        (replace("README.md", "**92.5%**", "**96.2%**"), "README.md：数字"),
+        (replace("README.md", "102 of 106", "98 of 106"), "README.md：数字"),
+        (replace(verify.P3, "| 98/102 | 0.00 |", "| 98/102 | 0.80 |"), "没有这一行"),
+        (replace("eval/rows/p3/answers-3.jsonl", '"partial"', '"right"'), "被改过"),
         (replace("README.md", verify.START, ""), "README.md：找不到"),
     ],
 )
@@ -110,7 +114,7 @@ def made_up(repo: Path, judged: bool) -> None:
     8 are right, one half right, one thrown away; every fourth refusal is an invented answer."""
     split = json.loads((repo / "eval/locks/private.json").read_text(encoding="utf-8"))["split"]
     ids = [id_ for f in ("qa.jsonl", "refusal.jsonl") for id_ in split["files"][f]["test"]]
-    rows = []
+    rows, complete = [], []
     for n, id_ in enumerate(ids):
         qa = id_.startswith("qa")
         row: Row = {"id": id_, "arm": "test", "kind": "qa" if qa else "refusal"}
@@ -133,19 +137,14 @@ def made_up(repo: Path, judged: bool) -> None:
         more |= first if thrown_away else first | {"first": first, "rater": first}
         if n == 0:  # the owner changed this one after a second look
             more |= {"verdict": "wrong", "rater": {"verdict": "wrong", "support": True}}
+        complete.append(row | more)
         hidden = not judged and not thrown_away
         rows.append(row | ({"withheld": True} if hidden else more))
     text = "".join(json.dumps(row) + "\n" for row in rows)
     (repo / "eval/rows/p3/answers-3.jsonl").write_text(text, encoding="utf-8", newline="\n")
     frozen = repo / "eval/locks/p3_test.json"
     frozen.write_text("{}\n", encoding="utf-8", newline="\n")
-    notes = {
-        "frozen": digest(frozen.read_bytes()),
-        "failed": {"rejected": 10, "error": 0},
-        "total_seconds": [1.65, 2.23, 2.29],
-        "cost_off": 0.00516,
-        "cost_peak": 0.01032,
-    }
+    notes = {"frozen": digest(frozen.read_bytes())} | summary(complete)
     path = repo / "eval/rows/p3/answers-3.run.json"
     path.write_text(json.dumps(notes) + "\n", encoding="utf-8", newline="\n")
 
@@ -174,7 +173,7 @@ def test_after_the_owner_has_judged(repo: Path) -> None:
     made_up(repo, judged=True)
     verify.write(repo)
     tables = new_tables(repo)
-    assert len(tables) == 4
+    assert len(tables) == 7
     lines = tables["§3 test：判完才知道的"]
     # 106 questions: 10 thrown away, 10 half right, one changed to wrong afterwards.
     assert (
@@ -183,6 +182,15 @@ def test_after_the_owner_has_judged(repo: Path) -> None:
     assert lines[1].endswith("| ≥ 80% | 过了 |")
     assert "| 引用准确率 | 96/96，" in lines[2]
     assert "18/24，75.0%" in lines[3] and lines[3].endswith("| ≥ 80% | 没过 |")
+    # Thrown away: n = 9, 19 … 99. Half right: n = 8, 18 … 98. The type is n % 6, `multi` is 5.
+    bad = {text.split(" | ")[0][2:]: text for text in tables["§3 test：没答对的题"]}
+    assert bad["给了回答，错"].endswith(" | 0 | 1（qa-001） | 1 |")
+    assert bad["给了回答，部分对"].endswith(" | 10 |")
+    assert bad["被出处检查丢弃"].endswith(" | 10 |")
+    assert "说资料里没有" not in bad
+    assert bad["合计"].endswith(" | 21 |")
+    lines = tables["§3 test：再看以后改了的题"]
+    assert lines[1:] == ["| qa-001 | fact | 对，支持 | 错，支持 | 错，支持 |"]
     lines = tables["§3 test：两边的一致程度"]
     assert lines[1].startswith("| 问答题，对 / 不是对 | 95/96 | 0.9")
     readme = (repo / "README.md").read_text(encoding="utf-8")
@@ -190,6 +198,40 @@ def test_after_the_owner_has_judged(repo: Path) -> None:
     assert "**80.2%** (85 of 106, 95% CI 71.6%–86.7%) | met |" in readme
     assert "**75.0%** (18 of 24," in readme and "**not met** |" in readme
     assert "**¥0.010** | met |" in readme
+    assert "judged 120 of the 130 answers" in readme and "10 dropped by the check" in readme
+    assert "found 86 of 106 right, and 96 of 96 supported" in readme
+    assert "in 95 of 96, Cohen's κ 0.9" in readme
+    assert "changed 1, all of them to what Claude had said" in readme
+    assert "Of the 18 right about what is not in the documents, 18 just say so" in readme
+
+
+def test_what_the_owner_wrote_is_not_what_the_system_did(repo: Path) -> None:
+    """On test the owner called three answers half right that only said "not in the documents".
+    They are counted by what the system did, and left as they were written."""
+    made_up(repo, judged=True)
+    change(
+        repo / "eval/rows/p3/answers-3.jsonl",
+        '"status": "answered", "reason": "", "cited": 1, "output_tokens": 40, "seconds": 0.5, '
+        '"total_seconds": 1.08, "at": "", "verdict": "partial"',
+        '"status": "not_found", "reason": "", "cited": 1, "output_tokens": 40, "seconds": 0.5, '
+        '"total_seconds": 1.08, "at": "", "verdict": "partial"',
+    )
+    lines = {text.split(" | ")[0][2:]: text for text in new_tables(repo)["§3 test：没答对的题"]}
+    assert lines["说资料里没有"].endswith(" | 1 |")
+    assert lines["给了回答，部分对"].endswith(" | 9 |")
+    assert lines["合计"].endswith(" | 21 |")
+
+
+def test_rows_that_do_not_fit_the_sums_of_the_run(repo: Path) -> None:
+    """Before the rows could be shown, the run wrote down what they cost and how long they took."""
+    made_up(repo, judged=True)
+    assert verify.check_summary(repo) == []
+    change(repo / "eval/rows/p3/answers-3.jsonl", '"total_seconds": 2.23', '"total_seconds": 1.23')
+    verify.write(repo)  # somebody who also renews the list
+    found = [
+        problem for problem in verify.check(repo) if "answers-3.run.json 记的不一样" in problem
+    ]
+    assert len(found) == 1 and "total_seconds" in found[0]
 
 
 def test_rows_of_another_freeze(repo: Path) -> None:

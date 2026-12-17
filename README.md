@@ -28,12 +28,19 @@ highlighted.*
 |---|---|---|---|
 | Character error rate on screenshots and photos of a screen | ≤ 5% | **28.5%** (95% CI 14.6%–45.4%) | **not met** |
 | Cells of tables restored in the right place | ≥ 80% | **67.2%** | **not met** |
-| The page with the answer is among the first 5 passages (test set) | ≥ 85% | not measured yet |  |
-| Right answers (test set) | ≥ 80% | not measured yet |  |
-| Answers whose cited pages support them (test set) | ≥ 90% | not measured yet |  |
-| Right about what is not in the documents (test set) | ≥ 80% | not measured yet |  |
-| From question to answer, 95th percentile (test set) | ≤ 8 s | not measured yet |  |
-| API cost per question, at peak prices (test set) | ≤ ¥0.05 | not measured yet |  |
+| The page with the answer is among the first 5 passages (test set) | ≥ 85% | **94.3%** (100 of 106, 95% CI 88.2%–97.4%) | met |
+| Right answers (test set) | ≥ 80% | **92.5%** (98 of 106, 95% CI 85.8%–96.1%) | met |
+| Answers whose cited pages support them (test set) | ≥ 90% | **96.1%** (98 of 102, 95% CI 90.3%–98.5%) | met |
+| Right about what is not in the documents (test set) | ≥ 80% | **100.0%** (24 of 24, 95% CI 86.2%–100.0%) | met |
+| From question to answer, 95th percentile (test set) | ≤ 8 s | **1.7 s** | met |
+| API cost per question, at peak prices (test set) | ≤ ¥0.05 | **¥0.011** | met |
+
+How the test answers were judged:
+
+- The author judged 129 of the 130 answers. Not judged, and counted as wrong: 1 dropped by the check of the citations, 0 failed. Claude judged the same answers independently.
+- At first the author found 102 of 106 right, and 102 of 102 supported by the cited pages. Claude agreed on right or not in 101 of 105, Cohen's κ 0.58; on the support in 98 of 102, Cohen's κ 0.00. With one rater passing everything, that last κ says nothing.
+- Where the two differed, the author looked again, with both verdicts in view, and changed 5, all of them to what Claude had said. The table shows the verdicts after that. **Answers both had passed were not checked by a third person.**
+- Of the 24 right about what is not in the documents, 20 just say so. The others gave an answer that says so in other words or corrects the question.
 
 While choosing the settings, on the dev questions, with answers judged by Claude and not by a person: 61 of 70 answered right (87.1%), 15 of 16 right about what is not in the documents, 95% of the answers within 1.2 s. These numbers are biased upwards: the settings were picked on the same questions.
 <!-- verify.py writes this: end -->
@@ -69,7 +76,9 @@ so the relevant passages are sent to it; exactly what goes where will be documen
   also the main user. They may be easier than real questions, and results may not carry over to
   other people or other kinds of documents.
 - Answer correctness is judged by that same person, which is partly subjective. Agreement with an
-  LLM second rater is an upper bound, not a substitute for a second human judge.
+  LLM second rater is an upper bound, not a substitute for a second human judge. In the first
+  run on the test set the LLM was the first to find every fault in an answer that was given, so a
+  mistake that both missed does not show.
 - Real usage is mostly the author's own, logged over at least two weeks; any other users are
   reported as they are.
 - In v0.1 the model calls no tools and takes no actions, so text injected into a document can at
