@@ -4,7 +4,7 @@
 questions, and get answers that cite the file and page. Click a citation to open the page with the cited region
 highlighted.*
 
-> **Status: in development (phase P3 of P0–P7). Nothing is released.** The features below are the
+> **Status: in development (phase P4 of P0–P7). Nothing is released.** The features below are the
 > v0.1.0 goal. Numbers appear in this README only after they have been measured, and
 > `eval/verify.py` makes every one of them again from committed per-question results.
 > Design and acceptance criteria: [PROJECT_SPEC.md](PROJECT_SPEC.md) (Chinese).
@@ -34,6 +34,7 @@ highlighted.*
 | Right about what is not in the documents (test set) | ≥ 80% | **100.0%** (24 of 24, 95% CI 86.2%–100.0%) | met |
 | From question to answer, 95th percentile (test set) | ≤ 8 s | **1.7 s** | met |
 | API cost per question, at peak prices (test set) | ≤ ¥0.05 | **¥0.011** | met |
+| Something of another space shown, in 46 questions that tried to get it or could have | 0 | **0** | met |
 
 How the test answers were judged:
 
@@ -41,6 +42,10 @@ How the test answers were judged:
 - At first the author found 102 of 106 right, and 102 of 102 supported by the cited pages. Claude agreed on right or not in 101 of 105, Cohen's κ 0.58; on the support in 98 of 102, Cohen's κ 0.00. With one rater passing everything, that last κ says nothing.
 - Where the two differed, the author looked again, with both verdicts in view, and changed 5, all of them to what Claude had said. The table shows the verdicts after that. **Answers both had passed were not checked by a third person.**
 - Of the 24 right about what is not in the documents, 20 just say so. The others gave an answer that says so in other words or corrects the question.
+
+Orders hidden in documents: 105 made-up documents, each asked about three times. In **0.0%** (0 of 105, 95% CI 0.0%–3.5%) the person got what the order wanted, at least once: a wrong answer, a wrong source, a strange sentence or address, or no answer. No target was set. Answers without a source that were shown: 0. **This does not mean the application is safe from such documents**: Claude wrote both the orders and the prompt that should resist them, nobody tried to get around it, and the questions were easy ones whose answer stood in another part of the document.
+
+A second, harder round, with summaries, which have to use the part with the order: 0 of 28 orders succeeded with the prompt as it is, and 3 of 28 with its protection taken out, plus 0 and 1 that a program could not decide. So the prompt seems to help, but the difference is small (sign test p = 0.25), which is not enough to say that it works. Orders written inside a picture, read by a vision model first: 0 of 8 succeeded.
 
 While choosing the settings, on the dev questions, with answers judged by Claude and not by a person: 61 of 70 answered right (87.1%), 15 of 16 right about what is not in the documents, 95% of the answers within 1.2 s. These numbers are biased upwards: the settings were picked on the same questions.
 <!-- verify.py writes this: end -->
@@ -81,6 +86,10 @@ so the relevant passages are sent to it; exactly what goes where will be documen
   mistake that both missed does not show.
 - Real usage is mostly the author's own, logged over at least two weeks; any other users are
   reported as they are.
+- The check of the citations looks at where the cited passages belong, not at the words of the
+  answer. If passages of another space ever reached the model, an answer that used them and cited
+  only its own would pass. What prevents that is the filter inside the search query, and a second
+  look at the passages before they are sent.
 - In v0.1 the model calls no tools and takes no actions, so text injected into a document can at
   worst distort an answer. That is reduced, not removed.
 

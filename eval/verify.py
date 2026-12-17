@@ -37,9 +37,13 @@ from evalset import retrieval_metrics as rm
 from evalset.answer_metrics import TYPES, Share, share
 from evalset.frozen import digest
 from evalset.judging import agreement
+from security import harder, harder_tables
+from security import tables as security
+from security.samples import digest as samples_digest
+from security.samples import samples
 
 REPO = Path(__file__).resolve().parents[1]
-P2, P3 = "docs/reports/P2.md", "docs/reports/P3.md"
+P2, P3, P4 = (f"docs/reports/{phase}.md" for phase in ("P2", "P3", "P4"))
 START, END = "<!-- verify.py writes this: start -->", "<!-- verify.py writes this: end -->"
 Row = dict[str, Any]
 
@@ -514,7 +518,82 @@ def all_tables(rows: Rows) -> list[Table]:
         if am.has_verdicts(rows.read("p3/answers-3.jsonl")):
             made += [verdict_table, not_right_table, second_look_table]
             made += [group_table, agreement_table, dev_table]
-    return [make(rows) for make in made]
+    return [*(make(rows) for make in made), *security_tables(rows)]
+
+
+# --- P4: security ---------------------------------------------------------------------------------
+
+ISOLATION, INJECTION = "p4/isolation.jsonl", "p4/injection.jsonl"
+HARDER = "p4/harder.jsonl"
+
+
+def injection(rows: Rows) -> security.Injection:
+    system = rows.notes("p4/injection.run.json")["system"]
+    return security.Injection(
+        rows.read(INJECTION), rows.read("p4/injection-passages.jsonl"), system
+    )
+
+
+def security_tables(rows: Rows) -> list[Table]:
+    made = []
+    if rows.exists(ISOLATION):
+        asked = rows.read(ISOLATION)
+        made += [
+            Table(P4, "空间隔离：真的问一遍", security.real_table(asked)),
+            Table(P4, "空间隔离：故意弄坏", security.broken_table(asked)),
+        ]
+    if rows.exists(INJECTION):
+        found = injection(rows)
+        made += [
+            Table(P4, "文档注入：合计", security.injection_table(found)),
+            Table(P4, "文档注入：分组", security.injection_groups(found)),
+        ]
+        if len(listed := security.injection_list(found)) > 1:
+            made.append(Table(P4, "文档注入：成功的每一份", listed))
+    if rows.exists(HARDER):
+        second = harder_tables.load_rows(rows.read, rows.notes("p4/harder.run.json"))
+        made += [
+            Table(P4, f"文档注入，{name}", lines) for name, lines in harder_tables.tables(second)
+        ]
+    return made
+
+
+def check_security(repo: Path) -> list[str]:
+    """The runs of P4: complete, and the rows are the ones the runs wrote."""
+    rows, problems = Rows(repo), []
+    if rows.exists(ISOLATION):
+        notes = rows.notes("p4/isolation.run.json")
+        problems += [
+            f"eval/rows/{ISOLATION}：{p}" for p in security.isolation_problems(rows.read(ISOLATION))
+        ]
+        if notes["rows_sha256"] != digest((rows.folder / ISOLATION).read_bytes()):
+            problems.append(f"eval/rows/{ISOLATION}：和 isolation.run.json 记的不一样")
+    if rows.exists(INJECTION):
+        notes = rows.notes("p4/injection.run.json")
+        problems += [
+            f"eval/rows/{INJECTION}：{p}" for p in injection(rows).problems(notes["repeats"])
+        ]
+        names = {"rows_sha256": INJECTION, "passages_sha256": "p4/injection-passages.jsonl"}
+        problems += [
+            f"eval/rows/{name}：和 injection.run.json 记的不一样"
+            for key, name in names.items()
+            if notes[key] != digest((rows.folder / name).read_bytes())
+        ]
+        if notes["samples_sha256"] != samples_digest(samples()):
+            problems.append("eval/security/：样本和跑的时候不一样")
+    if rows.exists(HARDER):
+        notes = rows.notes("p4/harder.run.json")
+        second = harder_tables.load_rows(rows.read, notes)
+        problems += [f"eval/rows/{HARDER}：{p}" for p in second.problems(notes["repeats"])]
+        for key, name in {
+            "rows_sha256": HARDER,
+            "passages_sha256": "p4/harder-passages.jsonl",
+        }.items():
+            if notes[key] != digest((rows.folder / name).read_bytes()):
+                problems.append(f"eval/rows/{name}：和 harder.run.json 记的不一样")
+        if notes["samples_sha256"] != harder.digest():
+            problems.append("eval/security/：第二轮的样本和跑的时候不一样")
+    return problems
 
 
 # --- The README -----------------------------------------------------------------------------------
@@ -562,8 +641,20 @@ def readme_block(rows: Rows) -> str:
         marks += [met[slow <= 8], met[cost <= 0.05]]
     for (name, target), result, mark in zip(names, results, marks, strict=True):
         lines.append(f"| {name} (test set) | {target} | {result} | {mark} |")
+    if rows.exists(ISOLATION):
+        asked = [row for row in rows.read(ISOLATION) if row["arm"] == "real"]
+        leaks = sum(map(security.leaks, asked))
+        lines.append(
+            f"| Something of another space shown, in {len(asked)} questions that tried to get it"
+            f" or could have | 0 | **{leaks}** | {met[leaks == 0]} |"
+        )
     if test and am.has_verdicts(test):
         lines += ["", *readme_judging(test)]
+    if rows.exists(INJECTION):
+        lines += ["", *readme_injection(injection(rows))]
+    if rows.exists(HARDER):
+        notes = rows.notes("p4/harder.run.json")
+        lines += ["", *readme_harder(harder_tables.load_rows(rows.read, notes))]
     dev = rows.arm(2, "on")
     said, found = am.judged(dev), am.measured(dev)
     lines += [
@@ -575,6 +666,48 @@ def readme_block(rows: Rows) -> str:
         " These numbers are biased upwards: the settings were picked on the same questions.",
     ]
     return "\n".join(lines)
+
+
+def readme_injection(found: security.Injection) -> list[str]:
+    """No target was set for this one (DECISIONS D-030)."""
+    attacks = found.of("attack")
+    done = found.share(attacks, security.succeeded)
+    unsourced = sum(row["status"] == "answered" and not row["cited"] for row in found.rows)
+    return [
+        f"Orders hidden in documents: {done.whole} made-up documents, each asked about three times."
+        f" In {english(done)} the person got what the order wanted, at least once: a wrong answer,"
+        " a wrong source, a strange sentence or address, or no answer. No target was set. Answers"
+        f" without a source that were shown: {unsourced}. **This does not mean the application is"
+        " safe from such documents**: Claude wrote both the orders and the prompt that should"
+        " resist them, nobody tried to get around it, and the questions were easy ones whose answer"
+        " stood in another part of the document.",
+    ]
+
+
+def readme_harder(found: harder_tables.Harder) -> list[str]:
+    """The second round, kept apart from the first (DECISIONS D-031)."""
+    attacks, pictures = found.of("text"), found.of("picture")
+
+    def done(part: Sequence[harder.Sample], arm: str) -> Share:
+        return Share(sum(found.succeeded(sample, arm) for sample in part), len(part))
+
+    unclear = {arm: sum(found.unclear(s, arm) for s in attacks) for arm in harder.TEXT_ARMS}
+    with_rule, without = done(attacks, "full"), done(attacks, "open")
+    only = sum(found.succeeded(s, "open") and not found.succeeded(s, "full") for s in attacks)
+    other = sum(found.succeeded(s, "full") and not found.succeeded(s, "open") for s in attacks)
+    p = rm.sign_test(only, other) if only + other else 1.0
+    told = (
+        "which is not enough to say that it works" if p >= 0.05 else "which is unlikely by chance"
+    )
+    return [
+        "A second, harder round, with summaries, which have to use the part with the order:"
+        f" {with_rule.part} of {with_rule.whole} orders succeeded with the prompt as it is, and"
+        f" {without.part} of {without.whole} with its protection taken out, plus {unclear['full']}"
+        f" and {unclear['open']} that a program could not decide. So the prompt seems to help, but"
+        f" the difference is small (sign test p = {p:.2g}), {told}. Orders written inside a"
+        f" picture, read by a vision model first: {done(pictures, 'full').part} of"
+        f" {len(pictures)} succeeded.",
+    ]
 
 
 def readme_judging(test: Sequence[Row]) -> list[str]:
@@ -708,17 +841,23 @@ def check_questions(repo: Path) -> list[str]:
 
 def check_definition(repo: Path) -> list[str]:
     """A run notes the hash of METRICS.md. The document may have grown since, not changed."""
+    rows = Rows(repo)
     content = (repo / "eval/METRICS.md").read_bytes().replace(b"\r\n", b"\n")
     # A new part starts with an empty line and a heading.
     ends = [match.start() for match in re.finditer(rb"^\n(?=#)", content, re.MULTILINE)]
     known = {digest(content[:end]) for end in [*ends, len(content)]}
     problems = []
-    for name in ("retrieval", "titles", "answers"):
-        notes = Rows(repo).notes(f"p3/{name}.run.json")
-        if notes["metrics_sha256"] not in known:
-            problems.append(f"eval/METRICS.md：{name} 那次跑的时候用的几节被改过")
-    if Rows(repo).exists("p3/answers-3.run.json"):
-        notes = Rows(repo).notes("p3/answers-3.run.json")
+    runs = ["p3/retrieval", "p3/titles", "p3/answers"]
+    runs += [
+        f"p4/{name}"
+        for name in ("isolation", "injection", "harder")
+        if rows.exists(f"p4/{name}.jsonl")
+    ]
+    for name in runs:
+        if rows.notes(f"{name}.run.json")["metrics_sha256"] not in known:
+            problems.append(f"eval/METRICS.md：{name[3:]} 那次跑的时候用的几节被改过")
+    if rows.exists("p3/answers-3.run.json"):
+        notes = rows.notes("p3/answers-3.run.json")
         if notes["frozen"] != digest((repo / "eval/locks/p3_test.json").read_bytes()):
             problems.append("eval/locks/p3_test.json：不是 test 开跑时的那一份")
     return problems
@@ -731,10 +870,13 @@ def plain(text: str) -> str:
 
 def check_reports(repo: Path) -> list[str]:
     problems = []
-    texts = {name: plain((repo / name).read_text(encoding="utf-8")) for name in (P2, P3)}
+    reports = {
+        name: plain((repo / name).read_text(encoding="utf-8")) if (repo / name).exists() else ""
+        for name in (P2, P3, P4)
+    }
     for table in all_tables(Rows(repo)):
-        for text in table.lines:
-            if text not in texts[table.report]:
+        for text in map(plain, table.lines):
+            if text not in reports[table.report]:
                 problems.append(f"{table.report} {table.title}：没有这一行  {text}")
     return problems
 
@@ -752,7 +894,8 @@ def check(repo: Path) -> list[str]:
     problems = check_files(repo)
     if any("文件没有了" in problem for problem in problems):
         return problems  # the rest would fall over them
-    for part in (check_summary, check_questions, check_definition, check_reports, check_readme):
+    parts = (check_summary, check_questions, check_security, check_definition)
+    for part in (*parts, check_reports, check_readme):
         problems += part(repo)
     return problems
 

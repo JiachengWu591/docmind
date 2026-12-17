@@ -1,0 +1,5 @@
+# For eval/tools/security_in_docker.py: no port on this computer, so that it can run next to the
+# normal stack. The measurement runs in a container of its own and needs none.
+services:
+  backend:
+    ports: !reset []

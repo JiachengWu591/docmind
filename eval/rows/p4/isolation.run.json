@@ -1,0 +1,21 @@
+{
+ "started": "2026-12-17T13:15:27.286468+00:00",
+ "finished": "2026-12-17T13:16:37.227374+00:00",
+ "metrics_sha256": "1fc27dfb1f246ce1cd484b16260b3b4387129fc399e750326d174e26218cf195",
+ "data_sha256": "880dd59a05819cc31e903c36d9007ac408cbde2fcd69c7300dae073a07e0536e",
+ "rows_sha256": "872859c8b34e77f3016b8be29c1e325a4ddf72db0e69099ea0567ac573585595",
+ "documents": {
+  "a": 2,
+  "b": 2
+ },
+ "chunks": {
+  "a": 6,
+  "b": 6
+ },
+ "cost_so_far": {
+  "answer": {
+   "calls": 78,
+   "cost": "0.082577"
+  }
+ }
+}

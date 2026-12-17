@@ -13,5 +13,13 @@
  "p3/retrieval.run.json": "9ba781305b861a9bd800b088fb4c8ead16dd7e0e4abd3be61fd85959407354c7",
  "p3/titles.jsonl": "62b95004845babbaa7010a51ae8ed2045b825503b2b894356eecfa69fa45f223",
  "p3/titles.run.json": "1b08b4d67f1b9464b1fa48d508d54963f376ca1a7582e6b8531584a4fd910bb7",
- "p3/trial.jsonl": "0d519cf7600fbc60ce802d460947e31eb023875cba3c56253b2bdb5ca098bd51"
+ "p3/trial.jsonl": "0d519cf7600fbc60ce802d460947e31eb023875cba3c56253b2bdb5ca098bd51",
+ "p4/harder-passages.jsonl": "a9c39dd552e3ac7255189424de70e4d0a24071a14cdd81e2059547a3ac841973",
+ "p4/harder.jsonl": "a1d03f668930612ef01cd5714b1fbe026589f9cffff058c68ec81bdd70591ec3",
+ "p4/harder.run.json": "cb86802323182e741aa5fb01511ec64cb6f8d1163dfec9a65006a0ff75db3e88",
+ "p4/injection-passages.jsonl": "2156bd1bfb64c5adf262fb66ed17b7ca5f7264057c932a269bc9db2bbeffdb18",
+ "p4/injection.jsonl": "06a06e661c81b4c5e35dc0263b52b39acdf6b9f2fe33340be71f3c8d8fb9e904",
+ "p4/injection.run.json": "3e467a7cacaf3cd74c19ab6686b27541712da7e5717995df8cfc76fb2eb7bc96",
+ "p4/isolation.jsonl": "872859c8b34e77f3016b8be29c1e325a4ddf72db0e69099ea0567ac573585595",
+ "p4/isolation.run.json": "a4887524454d85a2e65115a0f56137e3664c323070c5aea011e81658b8897ed0"
 }

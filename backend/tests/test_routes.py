@@ -6,14 +6,26 @@ must have `{space_id}` in its path, otherwise test_every_route_is_classified fai
 """
 
 import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any
 
 import pytest
 from fastapi import APIRouter, FastAPI, WebSocket
 from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlalchemy import func, update
 
 from app.auth import COOKIE_NAME
 from app.main import create_app
-from tests.conftest import PUBLIC_URL, NewPerson, make_settings, new_client
+from app.models import User, UserSession
+from tests.conftest import PUBLIC_URL, InSession, NewPerson, Person, make_settings, new_client
+from tests.fake_llm import FakeLlm
+from tests.fake_models import FakeModels
+from tests.files import make_image
+from tests.test_search import MINE, QUESTION, add_document
 
 # Work without login.
 PUBLIC = {
@@ -124,6 +136,135 @@ def test_other_spaces_do_not_seem_to_exist(
     assert ask(space_id) == (404, {"detail": "SPACE_NOT_FOUND"})
     assert ask(space_id) == ask(uuid.uuid4()), "must look the same as a space that does not exist"
     assert owner.client.get(f"/spaces/{space_id}/members").json() == before
+
+
+# --- The same with requests that would work -------------------------------------------------------
+#
+# Above, nothing is sent along. Here every request is complete, about things that exist, and works
+# for the owner right afterwards. So it was refused because of who asked and for no other reason.
+
+
+@dataclass
+class Group:
+    """A group with a document in it, and people who are not, or no longer, in it."""
+
+    id: str
+    document_id: str
+    owner: Person
+    member: Person
+    # Has an account and could be added.
+    newcomer: Person
+    outsiders: dict[str, tuple[TestClient, int]]
+
+    def send(self, client: TestClient, method: str, path: str, **instead: object) -> Response:
+        ids = {"space_id": self.id, "document_id": self.document_id, "user_id": self.member.id}
+        more, _ = COMPLETE[method, path]
+        return client.request(method, fill(path, **(ids | instead)), **more(self))
+
+    def state(self) -> list[object]:
+        space = f"/spaces/{self.id}"
+        paths = (space, f"{space}/members", f"{space}/documents")
+        return [self.owner.client.get(path).json() for path in paths]
+
+
+# What to send, and what the owner gets for it. An endpoint that is missing here fails a test.
+COMPLETE: dict[tuple[str, str], tuple[Callable[[Group], dict[str, Any]], int]] = {
+    ("GET", "/spaces/{space_id}"): (lambda _: {}, 200),
+    ("DELETE", "/spaces/{space_id}"): (lambda _: {}, 204),
+    ("GET", "/spaces/{space_id}/members"): (lambda _: {}, 200),
+    ("POST", "/spaces/{space_id}/members"): (lambda g: {"json": {"email": g.newcomer.email}}, 201),
+    ("DELETE", "/spaces/{space_id}/members/{user_id}"): (lambda _: {}, 204),
+    ("PUT", "/spaces/{space_id}/owner"): (lambda g: {"json": {"user_id": str(g.member.id)}}, 204),
+    ("GET", "/spaces/{space_id}/documents"): (lambda _: {}, 200),
+    ("POST", "/spaces/{space_id}/documents"): (
+        lambda _: {"content": make_image(mark="new"), "headers": {"X-Filename": "new.png"}},
+        201,
+    ),
+    ("GET", "/spaces/{space_id}/documents/{document_id}"): (lambda _: {}, 200),
+    ("DELETE", "/spaces/{space_id}/documents/{document_id}"): (lambda _: {}, 204),
+    ("POST", "/spaces/{space_id}/questions"): (lambda _: {"json": {"question": QUESTION}}, 200),
+}
+
+
+@pytest.fixture
+def group(app: FastAPI, new_person: NewPerson, in_session: InSession) -> Iterator[Group]:
+    owner, member, former, stranger, newcomer = (new_person() for _ in range(5))
+    logged_out, expired, inactive = (new_person() for _ in range(3))
+    admin = new_person(admin=True)
+    space_id = owner.create_group(member, former, logged_out, expired, inactive)
+    document_id = add_document(in_session, space_id, MINE)
+
+    # Was in the group and left. The next three still are in it, but their login no longer counts.
+    path = f"/spaces/{space_id}/members/{former.id}"
+    assert former.client.delete(path).status_code == 204
+    copy = logged_out.client.cookies[COOKIE_NAME]
+    assert logged_out.client.post("/auth/logout").status_code == 204
+    logged_out.client.cookies.set(COOKIE_NAME, copy)
+    # Nobody may log in after this: that would delete the old session instead of refusing it.
+    long_ago = update(UserSession).filter_by(user_id=expired.id)
+    started = func.now() - timedelta(days=15)
+    in_session(lambda s: s.execute(long_ago.values(created_at=started)))
+    in_session(lambda s: s.execute(update(User).filter_by(id=inactive.id).values(is_active=False)))
+
+    real = app.state.models, app.state.llm
+    app.state.models, app.state.llm = FakeModels(), FakeLlm("Every third epoch.\nCITED: 1")
+    yield Group(
+        space_id,
+        str(document_id),
+        owner,
+        member,
+        newcomer,
+        {
+            "nobody": (new_client(app), 401),
+            "logged out": (logged_out.client, 401),
+            "expired": (expired.client, 401),
+            "deactivated": (inactive.client, 401),
+            "stranger": (stranger.client, 404),
+            "administrator": (admin.client, 404),
+            "former member": (former.client, 404),
+        },
+    )
+    app.state.models, app.state.llm = real
+
+
+def test_every_route_in_a_space_has_a_complete_request() -> None:
+    assert COMPLETE.keys() == set(IN_A_SPACE), "add what to send to the new endpoint"
+
+
+@pytest.mark.parametrize(("method", "path"), IN_A_SPACE)
+def test_only_who_asks_makes_the_difference(
+    app: FastAPI, group: Group, method: str, path: str
+) -> None:
+    before = group.state()
+    for who, (client, status) in group.outsiders.items():
+        response = group.send(client, method, path)
+        detail = {401: "Unauthorized", 404: "SPACE_NOT_FOUND"}[status]
+        assert (response.status_code, response.json()) == (status, {"detail": detail}), who
+        assert COOKIE_NAME not in response.headers.get("set-cookie", ""), who
+    assert group.state() == before
+    assert app.state.models.embedded == [] and app.state.llm.asked == []
+
+    worked = group.send(group.owner.client, method, path)
+    assert worked.status_code == COMPLETE[method, path][1], worked.text
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(OWN_DATA))
+def test_a_login_that_no_longer_counts(group: Group, method: str, path: str) -> None:
+    for who in ("nobody", "logged out", "expired", "deactivated"):
+        client, status = group.outsiders[who]
+        assert client.request(method, path, json={"name": "x"}).status_code == status == 401, who
+
+
+@pytest.mark.parametrize(("method", "path"), [r for r in ROUTES if "{document_id}" in r[1]])
+def test_a_document_is_not_there_in_a_space_of_my_own(
+    group: Group, new_person: NewPerson, method: str, path: str
+) -> None:
+    """Somebody who knows the id of a document tries it with a space they are allowed into."""
+    before, stranger = group.state(), new_person()
+    for person in (stranger, group.owner):
+        response = group.send(person.client, method, path, space_id=person.personal_space)
+        assert (response.status_code, response.json()) == (404, {"detail": "DOCUMENT_NOT_FOUND"})
+    assert group.state() == before
 
 
 @pytest.mark.parametrize(("method", "path"), CHANGING)

@@ -14,7 +14,8 @@ import verify
 from evalset.answer_metrics import TYPES, summary
 from evalset.frozen import digest
 
-NEEDED = ["eval/rows", "eval/locks", "eval/METRICS.md", "README.md", verify.P2, verify.P3]
+REPORTS = [verify.P2, verify.P3, verify.P4]
+NEEDED = ["eval/rows", "eval/locks", "eval/METRICS.md", "README.md", *REPORTS]
 Row = dict[str, Any]
 
 

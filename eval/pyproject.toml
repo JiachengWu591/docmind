@@ -33,11 +33,11 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "PTH"]
 
 [tool.mypy]
 strict = true
-files = ["evalset", "tests", "verify.py"]
+files = ["evalset", "security", "tests", "verify.py"]
 
 [[tool.mypy.overrides]]
-# pypdfium2 ships no type information.
-module = ["pypdfium2", "pypdfium2.*"]
+# pypdfium2 ships no type information. Pillow is only in the worker's image.
+module = ["pypdfium2", "pypdfium2.*", "PIL", "PIL.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
