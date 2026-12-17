@@ -1,0 +1,657 @@
+"""Make the tables of the reports again from the committed rows, and nothing else.
+
+    cd eval
+    uv run python verify.py            # check everything; says what does not fit, exit code 1
+    uv run python verify.py --tables   # print the tables, for a report
+    uv run python verify.py --write    # after new rows: the list of their hashes, and the README
+
+No model, no database, no private file: only eval/rows/, eval/locks/, the reports and the README.
+It checks that
+
+1. every file in eval/rows/ is the one that was listed in eval/rows/manifest.json, and the one the
+   run wrote down when it made it;
+2. the rows are about exactly the questions of their split, each once, none missing;
+3. the part of eval/METRICS.md a run was made by still reads the same: sections may only be added;
+4. each line of the tables below stands in the report that shows it;
+5. the numbers in the README are the ones made here.
+
+Not in the rows, so not checked: how long a search alone takes and what the services need of memory
+(P3 report section 1.4), reading 100 scanned pages (P2 report section 3.4), and what was judged by
+reading, such as why an answer was wrong.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from evalset import answer_metrics as am
+from evalset import parsing_metrics as pm
+from evalset import retrieval_metrics as rm
+from evalset.answer_metrics import TYPES, Share, share
+from evalset.frozen import digest
+from evalset.judging import agreement
+
+REPO = Path(__file__).resolve().parents[1]
+P2, P3 = "docs/reports/P2.md", "docs/reports/P3.md"
+START, END = "<!-- verify.py writes this: start -->", "<!-- verify.py writes this: end -->"
+Row = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Table:
+    report: str
+    title: str
+    lines: list[str]
+
+
+class Rows:
+    """The committed rows below a repository."""
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self.folder = repo / "eval" / "rows"
+
+    def exists(self, name: str) -> bool:
+        return (self.folder / name).exists()
+
+    def read(self, name: str) -> list[Row]:
+        lines = (self.folder / name).read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line.strip()]
+
+    def notes(self, name: str) -> Row:
+        notes: Row = json.loads((self.folder / name).read_text(encoding="utf-8"))
+        return notes
+
+    def arm(self, round_: int, arm: str) -> list[Row]:
+        return [row for row in self.read(f"p3/answers-{round_}.jsonl") if row["arm"] == arm]
+
+
+def percent(value: float) -> str:
+    return f"{value:.1%}"
+
+
+def interval(low: float, high: float) -> str:
+    return f"{percent(low)}–{percent(high)}"
+
+
+def line(*cells: object) -> str:
+    return f"| {' | '.join(map(str, cells))} |"
+
+
+def columns(label: str, values: Iterable[object]) -> str:
+    return line(label, *values)
+
+
+# --- P2: parsing ----------------------------------------------------------------------------------
+
+
+def ocr_edits(rows: Iterable[Row]) -> list[pm.Edits]:
+    return [pm.Edits(r["chars"], r["substituted"], r["deleted"], r["inserted"]) for r in rows]
+
+
+def table_score(row: Row) -> float:
+    return float(2 * row["matched"] / (row["expected"] + row["found"]))
+
+
+def ocr_table(rows: Rows) -> Table:
+    pages = rows.read("p2/ocr.jsonl")
+    chars = sum(row["chars"] for row in pages)
+    groups = {
+        f"全部 {len(pages)} 页，{chars} 字": pages,
+        "截图 10 页": [row for row in pages if row["kind"] == "screenshot"],
+        "拍屏照片 10 页": [row for row in pages if row["kind"] == "photo"],
+    }
+    lines = [line("范围", "错误率", "认错", "漏", "多", "多出来的里面，整块是界面文字的")]
+    for label, part in groups.items():
+        sums = [
+            sum(row[key] for row in part)
+            for key in ("substituted", "deleted", "inserted", "inserted_foreign")
+        ]
+        lines.append(line(label, percent(pm.error_rate(ocr_edits(part))), *sums))
+    return Table(P2, "§3.1 OCR 字符错误率", lines)
+
+
+def parsing_gates(rows: Rows) -> Table:
+    edits = ocr_edits(rows.read("p2/ocr.jsonl"))
+    rate, between = pm.error_rate(edits), interval(*pm.bootstrap_interval(edits))
+    scores = [table_score(row) for row in rows.read("p2/tables.jsonl")]
+    score = am.mean(scores)
+    met = {True: "过了", False: "没过"}
+    lines = [
+        line("指标", "结果", "门槛", "过了吗"),
+        line("OCR 字符错误率", f"{percent(rate)}（95% 区间 {between}）", "≤ 5%", met[rate <= 0.05]),
+        line("表格还原正确率", percent(score), "≥ 80%", met[score >= 0.8]),
+    ]
+    return Table(P2, "§3 两项门槛", lines)
+
+
+def tables_table(rows: Rows) -> Table:
+    tables = rows.read("p2/tables.jsonl")
+    groups = {
+        "全部": tables,
+        "有文字层": [row for row in tables if not row["in_picture"]],
+        "在图片里": [row for row in tables if row["in_picture"]],
+    }
+    header = ("范围", "表", "平均得分", "找到", "行列结构全对", "连字带结构全对", "所有格子合起来")
+    lines = [line(*header)]
+    for label, part in groups.items():
+        structure, exact = (share(row[key] for row in part) for key in ("same_structure", "exact"))
+        cells = [str(structure.part), str(exact.part)]
+        if part is tables:
+            cells = [f"{s.part}（{interval(*s.interval)}）" for s in (structure, exact)]
+        pooled = sum(r["matched"] for r in part) * 2 / sum(r["expected"] + r["found"] for r in part)
+        average = percent(am.mean(map(table_score, part)))
+        found = sum(row["found"] > 0 for row in part)
+        lines.append(line(label, len(part), average, found, *cells, percent(pooled)))
+    return Table(P2, "§3.2 表格还原正确率", lines)
+
+
+def findable_table(rows: Rows) -> Table:
+    questions = rows.read("p2/findable.jsonl")
+    names = {"A": "A 只用文字层", "B": "B 加上 OCR", "C": "C 再加表格结构", "C+": "C 加图片描述"}
+    lines = [line("题型", "题数", *names.values())]
+    for type_ in TYPES:
+        part = [row for row in questions if row["type"] == type_]
+        lines.append(line(type_, len(part), *(sum(row[key] for row in part) for key in names)))
+    totals = [share(row[key] for row in questions) for key in names]
+    cells = [f"{s.part}，{s.value:.0%}（{interval(*s.interval)}）" for s in totals]
+    lines.append(line("全部", len(questions), *cells))
+    return Table(P2, "§3.3 答案能不能在文本块里找到", lines)
+
+
+def describer_table(rows: Rows) -> Table:
+    everything = rows.read("p2/describers.jsonl")
+    questions = [row for row in everything if "question" in row]
+    pictures = [row for row in everything if "picture" in row]
+    answered = sum(row["answer_in_description"] for row in questions)
+    wrong = sum(row["wrong"] > 0 for row in pictures)
+    without = sum(not row["described"] for row in pictures)
+    # The last cell says whether a line was crossed, in words.
+    lines = [
+        f"| 描述里有完整答案的题少于 9 道 | {answered} 道（共 {len(questions)} 道） |",
+        f"| 有说错的图多于 3 张 | {wrong} 张（共 {len(pictures)} 张） |",
+        f"| 没有得到描述的图多于 1 张 | {without} 张 |",
+    ]
+    return Table(P2, "§3.6 图片描述够不够好", lines)
+
+
+# --- P3, part 1: searching ------------------------------------------------------------------------
+
+WAYS = {
+    "A": "A 纯向量",
+    "B": "B 混合，关键词权重 0.5",
+    "B-0.3": "B，权重 0.3",
+    "B-1.0": "B，权重 1.0",
+    "B-rrf": "B，按名次融合（RRF）",
+    "C": "C 混合加重排序，base，20 块",
+    "C-10": "C，base，10 块",
+    "C-v2-10": "C，v2-m3，10 块",
+    "C-v2-20": "C，v2-m3，20 块",
+    "K": "只用关键词（不是候选）",
+}
+
+
+def hits(rows: Iterable[Row], way: str, k: int = 5) -> list[bool]:
+    ranks = (row["first_hit"][way] for row in rows)
+    return [rank is not None and rank <= k for rank in ranks]
+
+
+def search_table(rows: Rows) -> Table:
+    questions = rows.read("p3/retrieval.jsonl")
+    lines = [line("做法", "Recall@5", "95% 区间", "排第 1", "前 10", "前 5 块里有答案")]
+    for way, label in WAYS.items():
+        found = share(hits(questions, way))
+        first, ten = (sum(hits(questions, way, k)) for k in (1, 10))
+        answers = share(row["answer_in_5"][way] for row in questions)
+        cells = [f"{found}，{percent(found.value)}", interval(*found.interval), first, ten, answers]
+        lines.append(line(label, *cells))
+    return Table(P3, "§1.2 检索的几种做法", lines)
+
+
+def search_pairs(rows: Rows) -> Table:
+    questions = rows.read("p3/retrieval.jsonl")
+    lines = [line("比较", "只有前者找到", "只有后者找到", "分得出吗")]
+    for first, second in (("A", "B"), ("A", "C"), ("B", "C")):
+        one, other, p = rm.compare(hits(questions, first), hits(questions, second))
+        lines.append(line(f"{first} 和 {second}", one, other, "分得出" if p < 0.05 else "分不出"))
+    return Table(P3, "§1.2 两两比较", lines)
+
+
+def search_groups(rows: Rows) -> Table:
+    questions = rows.read("p3/retrieval.jsonl")
+    ways = ["A", "B", "C", "K"]
+    groups = {type_: [row for row in questions if row["type"] == type_] for type_ in TYPES}
+    for lang, label in {"zh": "中文问英文资料", "en": "英文提问"}.items():
+        groups[label] = [row for row in questions if row["lang"] == lang]
+    lines = ["| | 题数 | A 纯向量 | B 混合 | C 加重排序 | 只用关键词 |"]
+    for label, part in groups.items():
+        lines.append(line(label, len(part), *(sum(hits(part, way)) for way in ways)))
+    multi = groups["multi"]
+    full = [sum(row["places_in_5"][way] == row["places"] for row in multi) for way in ways]
+    lines.append(line("multi，每一处都找到", len(multi), *full))
+    return Table(P3, "§1.2 按题型和语言", lines)
+
+
+def search_misses(rows: Rows) -> Table:
+    """Which questions were missed, and the rank of the first hit. The reasons are in the report."""
+    lines = []
+    for row in rows.read("p3/retrieval.jsonl"):
+        ranks = {way: row["first_hit"][way] for way in ("A", "B", "C")}
+        missed = {way: rank for way, rank in ranks.items() if rank is None or rank > 5}
+        cells = [f"{way}（{rank or '前 20 块里没有'}）" for way, rank in missed.items()]
+        if missed:
+            lines.append(f"| {row['id']} | {'、'.join(cells)} |")
+    return Table(P3, "§1.3 没找到的题", lines)
+
+
+def titles_table(rows: Rows) -> Table:
+    questions = rows.read("p3/titles.jsonl")
+    ways = {"now": "现在，不加", "T1": "T1，第 1 页的标题", "T2": "T2，文件名"}
+    lines = [line("做法", "Recall@5", "前 5 块里有答案", "和现在比：变好 / 变差", "p")]
+    for way, label in ways.items():
+        cells = [share(hits(questions, way)), share(row["answer_in_5"][way] for row in questions)]
+        if way == "now":
+            lines.append(f"{line(label, *cells)} | |")
+            continue
+        pairs = [[min(row["first_hit"][w], 21) for w in ("now", way)] for row in questions]
+        up, down = sum(b < a for a, b in pairs), sum(b > a for a, b in pairs)
+        lines.append(line(label, *cells, f"{up} / {down}", f"{rm.sign_test(up, down):.2f}"))
+    return Table(P3, "§2.2 文件标题", lines)
+
+
+# --- P3, part 2: answering ------------------------------------------------------------------------
+
+
+def seconds(values: Sequence[float]) -> str:
+    return f"{am.middle(values):.2f} / {am.p95(values):.2f}"
+
+
+def verdict_lines(said: Sequence[am.Judged]) -> list[str]:
+    return [
+        columns("答对", (s.right.text() for s in said)),
+        columns("部分对", (s.partial for s in said)),
+        columns("给了回答但错了", (s.wrong_answer for s in said)),
+        columns("说资料里没有", (s.wrong_refusal for s in said)),
+    ]
+
+
+def cost_line(found: Sequence[am.Measured]) -> str:
+    cells = (f"{m.cost_off:.4f} / {m.cost_peak:.4f}" for m in found)
+    return columns("每题费用，空闲 / 高峰（元）", cells)
+
+
+def passages_table(rows: Rows) -> Table:
+    arms = [rows.arm(1, arm) for arm in ("k5", "k10", "k20")]
+    said, found = [am.judged(arm) for arm in arms], [am.measured(arm) for arm in arms]
+    multi = [am.right_by(arm, "type", "multi") for arm in arms]
+    places = [f"{m.all_places.part} / {r.part}" for m, r in zip(found, multi, strict=True)]
+    tokens = (f"{m.input_tokens:.0f} / {m.output_tokens:.0f}" for m in found)
+    lines = [
+        "| | 5 块 | 10 块 | 20 块 |",
+        *verdict_lines(said),
+        columns("拒答题对了", (s.refusals for s in said)),
+        columns("给到的块里有完整答案", (m.has_answer for m in found)),
+        columns(f"综合题 {multi[0].whole} 道：每一处都给到了 / 答对", places),
+        columns("平均输入 / 输出 token", tokens),
+        cost_line(found),
+        columns("大模型耗时，中位数 / p95（秒）", (seconds(m.seconds) for m in found)),
+    ]
+    return Table(P3, "§2.3 给大模型几块", lines)
+
+
+def descriptions_table(rows: Rows) -> Table:
+    arms = [rows.arm(2, arm) for arm in ("off", "on")]
+    said, found = [am.judged(arm) for arm in arms], [am.measured(arm) for arm in arms]
+    lines = [
+        "| | 不开 | 开 |",
+        *verdict_lines(said),
+        columns("拒答题对了", (s.refusals for s in said)),
+        columns("引用支持回答", (s.support.text() for s in said if s.support)),
+        columns("平均输入 token", (f"{m.input_tokens:.0f}" for m in found)),
+        cost_line(found),
+        columns("全程耗时，中位数 / p95（秒）", (seconds(m.total_seconds) for m in found)),
+        line("题数", *(am.right_by(arms[0], "type", type_).whole for type_ in TYPES)),
+    ]
+    for label, arm in zip(("不开", "开"), arms, strict=True):
+        lines.append(line(label, *(am.right_by(arm, "type", type_).part for type_ in TYPES)))
+    return Table(P3, "§2.4 图片描述", lines)
+
+
+def refusal_table(rows: Rows) -> Table:
+    questions = rows.read("p3/refusal.jsonl")
+    qa, absent = am.of(questions, "qa"), am.of(questions, "refusal")
+    lines = [line("依据", "AUC", "误拦 ≤ 1 道时拦住", "误拦 ≤ 3 道时拦住", "要拦住 13/16，会误拦")]
+    labels = {"similarity": "向量的相似度", "reranker": "重排序的分数（base，int8）"}
+    for key, label in labels.items():
+        asked, not_there = sorted(row[key] for row in qa), sorted(row[key] for row in absent)
+        wins = sum((a > b) + (a == b) / 2 for a in asked for b in not_there)
+        caught = [Share(sum(b < asked[k] for b in not_there), len(not_there)) for k in (1, 3)]
+        lost = Share(sum(a <= not_there[12] for a in asked), len(asked))
+        auc = f"{wins / len(asked) / len(not_there):.2f}"
+        lines.append(line(label, auc, *caught, lost))
+    on = rows.arm(2, "on")
+    right, blocked = am.judged(on).refusals, share(row["model_refuses"] for row in qa)
+    lines.append(f"| 大模型自己判断 | | {right}，误拦 {blocked} | | |")
+    return Table(P3, "§2.5 拒答的依据", lines)
+
+
+def as_verdicts(rows: Iterable[am.Row], who: str) -> list[Row]:
+    """As `agreement` wants them: what one rater said about each answer."""
+    return [{"question_id": row["id"], "label": "a"} | row[who] for row in rows if who in row]
+
+
+def trial_table(rows: Rows) -> Table:
+    judged = rows.read("p3/trial.jsonl")
+    result = agreement(as_verdicts(judged, "owner"), as_verdicts(judged, "rater"))
+    lines = [
+        f"| {label} | {result[name]['agreed']}/{result[name]['pairs']} |"
+        for name, label in {"verdict": "对 / 不是对", "support": "引用支持 / 不支持"}.items()
+    ]
+    return Table(P3, "§2.9 试判的 10 道题", lines)
+
+
+# --- P3, part 3: the test set ---------------------------------------------------------------------
+
+
+def automatic_table(rows: Rows) -> Table:
+    """What is known before anybody has judged (METRICS section 13)."""
+    test, notes = rows.read("p3/answers-3.jsonl"), rows.notes("p3/answers-3.run.json")
+    found = am.measured(test)
+    recall = found.recall_at_5
+    if recall is None:
+        raise ValueError("the rows do not say where the first hit is")
+    middle, high, longest = notes["total_seconds"]
+    met = {True: "过了", False: "没过"}
+    off, peak = notes["cost_off"], notes["cost_peak"]
+    failed = f"丢弃 {notes['failed']['rejected']}，报错 {notes['failed']['error']}"
+    lines = [
+        line("指标", "结果", "门槛", "过了吗"),
+        line("Recall@5", recall.text(), "≥ 85%", met[recall.value >= 0.85]),
+        line("提问到答案，p95", f"{high:.2f} 秒", "≤ 8 秒", met[high <= 8]),
+        line("每题费用，空闲 / 高峰", f"{off:.4f} / {peak:.4f} 元", "≤ 0.05 元", met[peak <= 0.05]),
+        line("没有给出回答的题", failed, "没有", "–"),
+        line("提问到答案，中位数 / 最慢", f"{middle:.2f} / {longest:.2f} 秒", "没有", "–"),
+        line("给到的块里有完整答案（下限）", found.has_answer, "没有", "–"),
+        line("综合题，每一处都给到了", found.all_places, "没有", "–"),
+    ]
+    return Table(P3, "§3 test：不用判就知道的", lines)
+
+
+def verdict_table(rows: Rows) -> Table:
+    test = rows.read("p3/answers-3.jsonl")
+    both = [am.judged(am.at_first(test)), am.judged(test)]
+    final = both[-1]
+    if final.support is None:
+        raise ValueError("nobody has judged the sources")
+    met = {True: "过了", False: "没过"}
+    supported = [said.support or Share(0, 1) for said in both]
+    lines = [
+        line("指标", "第一次判", "再看以后", "门槛", "过了吗"),
+        line("答案正确率", *(s.right.text() for s in both), "≥ 80%", met[final.right.value >= 0.8]),
+        line(
+            "引用准确率", *(s.text() for s in supported), "≥ 90%", met[final.support.value >= 0.9]
+        ),
+        line(
+            "拒答率", *(s.refusals.text() for s in both), "≥ 80%", met[final.refusals.value >= 0.8]
+        ),
+        line("其中只算“资料里没有”", *(s.plain_refusals for s in both), "没有", "–"),
+        line("部分对", *(s.partial for s in both), "没有", "–"),
+        line("给了回答但错了", *(s.wrong_answer for s in both), "没有", "–"),
+        line("说资料里没有", *(s.wrong_refusal for s in both), "没有", "–"),
+    ]
+    return Table(P3, "§3 test：判完才知道的", lines)
+
+
+def group_table(rows: Rows) -> Table:
+    test = rows.read("p3/answers-3.jsonl")
+    lines = [line("问答题", "题数", "Recall@5", "答对")]
+    groups = [("type", name, name) for name in TYPES]
+    groups += [("lang", "zh", "中文提问"), ("lang", "en", "英文提问")]
+    for key, value, label in groups:
+        part = [row for row in am.of(test, "qa") if row[key] == value]
+        found = sum(row["first_hit"] is not None and row["first_hit"] <= 5 for row in part)
+        lines.append(line(label, len(part), found, sum(map(am.is_right, part))))
+    return Table(P3, "§3 test：按题型和语言", lines)
+
+
+def agreement_table(rows: Rows) -> Table:
+    test = rows.read("p3/answers-3.jsonl")
+    lines = [line("第一次判的结果", "一致", "κ")]
+    names = {"verdict": "对 / 不是对", "support": "引用支持 / 不支持"}
+    for kind, label in {"qa": "问答题", "refusal": "拒答题"}.items():
+        part = am.of(test, kind)
+        result = agreement(as_verdicts(part, "first"), as_verdicts(part, "rater"))
+        for name in names if kind == "qa" else ["verdict"]:
+            agreed = Share(result[name]["agreed"], result[name]["pairs"])
+            kappa = result[name]["kappa"]
+            number = "算不出" if kappa is None else f"{kappa:.2f}"
+            lines.append(line(f"{label}，{names[name]}", agreed, number if kind == "qa" else "–"))
+    return Table(P3, "§3 test：两边的一致程度", lines)
+
+
+def all_tables(rows: Rows) -> list[Table]:
+    made: list[Callable[[Rows], Table]] = [
+        parsing_gates, ocr_table, tables_table, findable_table, describer_table,
+        search_table, search_pairs, search_groups, search_misses, titles_table,
+        passages_table, descriptions_table, refusal_table, trial_table,
+    ]  # fmt: skip
+    if rows.exists("p3/answers-3.jsonl"):
+        made.append(automatic_table)
+        if am.has_verdicts(rows.read("p3/answers-3.jsonl")):
+            made += [verdict_table, group_table, agreement_table]
+    return [make(rows) for make in made]
+
+
+# --- The README -----------------------------------------------------------------------------------
+
+
+def english(value: Share) -> str:
+    low, high = value.interval
+    return f"**{value.value:.1%}** ({value.part} of {value.whole}, 95% CI {low:.1%}–{high:.1%})"
+
+
+def readme_block(rows: Rows) -> str:
+    edits = ocr_edits(rows.read("p2/ocr.jsonl"))
+    low, high = pm.bootstrap_interval(edits)
+    rate = pm.error_rate(edits)
+    restored = am.mean(map(table_score, rows.read("p2/tables.jsonl")))
+    met = {True: "met", False: "**not met**"}
+    lines = [
+        "| Release gate | Target | Result | |",
+        "|---|---|---|---|",
+        "| Character error rate on screenshots and photos of a screen | ≤ 5% "
+        f"| **{rate:.1%}** (95% CI {low:.1%}–{high:.1%}) | {met[rate <= 0.05]} |",
+        "| Cells of tables restored in the right place | ≥ 80% "
+        f"| **{restored:.1%}** | {met[restored >= 0.8]} |",
+    ]
+    names = [
+        ("The page with the answer is among the first 5 passages", "≥ 85%"),
+        ("Right answers", "≥ 80%"),
+        ("Answers whose cited pages support them", "≥ 90%"),
+        ("Right about what is not in the documents", "≥ 80%"),
+        ("From question to answer, 95th percentile", "≤ 8 s"),
+        ("API cost per question, at peak prices", "≤ ¥0.05"),
+    ]
+    results = ["not measured yet"] * len(names)
+    marks = [""] * len(names)
+    test = rows.read("p3/answers-3.jsonl") if rows.exists("p3/answers-3.jsonl") else []
+    if test and am.has_verdicts(test):
+        said, found = am.judged(test), am.measured(test)
+        if found.recall_at_5 is None or said.support is None or found.cost_peak is None:
+            raise ValueError("the rows of the test set are not complete")
+        shares = [found.recall_at_5, said.right, said.support, said.refusals]
+        slow, cost = am.p95(found.total_seconds), found.cost_peak
+        results = [*map(english, shares), f"**{slow:.1f} s**", f"**¥{cost:.3f}**"]
+        gates = zip(shares, (0.85, 0.8, 0.9, 0.8), strict=True)
+        marks = [met[value.value >= gate] for value, gate in gates]
+        marks += [met[slow <= 8], met[cost <= 0.05]]
+    for (name, target), result, mark in zip(names, results, marks, strict=True):
+        lines.append(f"| {name} (test set) | {target} | {result} | {mark} |")
+    dev = rows.arm(2, "on")
+    said, found = am.judged(dev), am.measured(dev)
+    lines += [
+        "",
+        "While choosing the settings, on the dev questions, with answers judged by Claude and not"
+        f" by a person: {said.right.part} of {said.right.whole} answered right"
+        f" ({said.right.value:.1%}), {said.refusals.part} of {said.refusals.whole} right about what"
+        f" is not in the documents, 95% of the answers within {am.p95(found.total_seconds):.1f} s."
+        " These numbers are biased upwards: the settings were picked on the same questions.",
+    ]
+    return "\n".join(lines)
+
+
+def with_block(readme: str, block: str) -> str:
+    before, rest = readme.split(START)
+    _, after = rest.split(END)
+    return f"{before}{START}\n{block}\n{END}{after}"
+
+
+# --- Checks ---------------------------------------------------------------------------------------
+
+
+def row_files(repo: Path) -> dict[str, str]:
+    """Everything in eval/rows but the list itself. The daily totals of P6 (ops/) keep growing and
+    get a check of their own then."""
+    folder = repo / "eval" / "rows"
+    paths = [path for path in sorted(folder.rglob("*")) if path.is_file()]
+    names = {path.relative_to(folder).as_posix(): path for path in paths}
+    return {
+        name: digest(path.read_bytes())
+        for name, path in names.items()
+        if name != "manifest.json" and not name.startswith("ops/")
+    }
+
+
+def check_files(repo: Path) -> list[str]:
+    folder = repo / "eval" / "rows"
+    listed = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    found = row_files(repo)
+    problems = [f"eval/rows/{name}：清单里有，文件没有了" for name in sorted(listed.keys() - found)]
+    problems += [f"eval/rows/{name}：清单里没有" for name in sorted(found.keys() - listed)]
+    both = sorted(listed.keys() & found.keys())
+    problems += [f"eval/rows/{name}：被改过" for name in both if listed[name] != found[name]]
+    # What a run wrote down about its own rows.
+    for name, rows in {"retrieval": "retrieval.jsonl", "titles": "titles.jsonl"}.items():
+        notes = json.loads((folder / f"p3/{name}.run.json").read_text(encoding="utf-8"))
+        if notes["rows_sha256"] != found.get(f"p3/{rows}"):
+            problems.append(f"eval/rows/p3/{rows}：和 {name}.run.json 记的不一样")
+    notes = json.loads((folder / "p3/answers.run.json").read_text(encoding="utf-8"))
+    for name in ("answers-1.jsonl", "answers-2.jsonl", "refusal.jsonl"):
+        if notes[name] != found.get(f"p3/{name}"):
+            problems.append(f"eval/rows/p3/{name}：和 answers.run.json 记的不一样")
+    return problems
+
+
+def check_questions(repo: Path) -> list[str]:
+    """Each question of the split once: a row left out would make every number better or worse."""
+    lock = json.loads((repo / "eval/locks/private.json").read_text(encoding="utf-8"))
+    split = lock["split"]["files"]
+    rows = Rows(repo)
+
+    def ids(which: str, *files: str) -> list[str]:
+        return sorted(id_ for file in files for id_ in split[file][which])
+
+    everything = ("qa.jsonl", "refusal.jsonl")
+    wanted: dict[tuple[str, str | None], list[str]] = {
+        ("p2/findable.jsonl", None): ids("dev", "qa.jsonl"),
+        ("p3/retrieval.jsonl", None): ids("dev", "qa.jsonl"),
+        ("p3/titles.jsonl", None): ids("dev", "qa.jsonl"),
+        ("p3/refusal.jsonl", None): ids("dev", *everything),
+        **{("p3/answers-1.jsonl", arm): ids("dev", *everything) for arm in ("k5", "k10", "k20")},
+        **{("p3/answers-2.jsonl", arm): ids("dev", *everything) for arm in ("off", "on")},
+    }
+    if rows.exists("p3/answers-3.jsonl"):
+        wanted["p3/answers-3.jsonl", "test"] = ids("test", *everything)
+    problems = []
+    for (name, arm), expected in wanted.items():
+        found = sorted(row["id"] for row in rows.read(name) if arm in (None, row.get("arm")))
+        if found != expected:
+            problems.append(f"eval/rows/{name}{f'（{arm}）' if arm else ''}：题目和锁文件对不上")
+    return problems
+
+
+def check_definition(repo: Path) -> list[str]:
+    """A run notes the hash of METRICS.md. The document may have grown since, not changed."""
+    content = (repo / "eval/METRICS.md").read_bytes().replace(b"\r\n", b"\n")
+    # A new part starts with an empty line and a heading.
+    ends = [match.start() for match in re.finditer(rb"^\n(?=#)", content, re.MULTILINE)]
+    known = {digest(content[:end]) for end in [*ends, len(content)]}
+    problems = []
+    for name in ("retrieval", "titles", "answers"):
+        notes = Rows(repo).notes(f"p3/{name}.run.json")
+        if notes["metrics_sha256"] not in known:
+            problems.append(f"eval/METRICS.md：{name} 那次跑的时候用的几节被改过")
+    if Rows(repo).exists("p3/answers-3.run.json"):
+        notes = Rows(repo).notes("p3/answers-3.run.json")
+        if notes["frozen"] != digest((repo / "eval/locks/p3_test.json").read_bytes()):
+            problems.append("eval/locks/p3_test.json：不是 test 开跑时的那一份")
+    return problems
+
+
+def plain(text: str) -> str:
+    """Without bold, which the reports use and the tables here do not."""
+    return text.replace("**", "")
+
+
+def check_reports(repo: Path) -> list[str]:
+    problems = []
+    texts = {name: plain((repo / name).read_text(encoding="utf-8")) for name in (P2, P3)}
+    for table in all_tables(Rows(repo)):
+        for text in table.lines:
+            if text not in texts[table.report]:
+                problems.append(f"{table.report} {table.title}：没有这一行  {text}")
+    return problems
+
+
+def check_readme(repo: Path) -> list[str]:
+    readme = (repo / "README.md").read_text(encoding="utf-8")
+    if readme.count(START) != 1 or readme.count(END) != 1:
+        return ["README.md：找不到写数字的地方"]
+    if with_block(readme, readme_block(Rows(repo))) != readme:
+        return ["README.md：数字和逐题结果对不上，运行 verify.py --write"]
+    return []
+
+
+def check(repo: Path) -> list[str]:
+    problems = check_files(repo)
+    if any("文件没有了" in problem for problem in problems):
+        return problems  # the rest would fall over them
+    for part in (check_questions, check_definition, check_reports, check_readme):
+        problems += part(repo)
+    return problems
+
+
+def write(repo: Path) -> None:
+    text = json.dumps(row_files(repo), indent=1, sort_keys=True) + "\n"
+    (repo / "eval/rows/manifest.json").write_text(text, encoding="utf-8", newline="\n")
+    readme = repo / "README.md"
+    new = with_block(readme.read_text(encoding="utf-8"), readme_block(Rows(repo)))
+    readme.write_text(new, encoding="utf-8", newline="\n")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--tables", action="store_true", help="only print the tables")
+    parser.add_argument("--write", action="store_true", help="first take the rows as they are")
+    parser.add_argument("--repo", type=Path, default=REPO)
+    args = parser.parse_args()
+    if args.tables:
+        for table in all_tables(Rows(args.repo)):
+            print(f"\n{table.report} {table.title}\n")
+            print("\n".join(table.lines))
+        return 0
+    if args.write:
+        write(args.repo)
+    problems = check(args.repo)
+    print("\n".join(problems) or f"{len(all_tables(Rows(args.repo)))} 张表都和逐题结果对得上")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

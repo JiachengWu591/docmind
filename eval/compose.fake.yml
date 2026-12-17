@@ -1,0 +1,18 @@
+# The real application with a pretended large model, for rehearsals: nothing is sent and nothing is
+# paid. No key is given to anybody either. See eval/tools/fake_app.py.
+services:
+  backend:
+    environment:
+      DOCMIND_DEEPSEEK_API_KEY: ""
+    volumes:
+      - ./eval/tools/fake_app.py:/fake/fake_app.py:ro
+    command:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head && PYTHONPATH=/app:/fake exec uvicorn fake_app:create_app --factory
+        --host 0.0.0.0 --port 8000
+  worker:
+    environment:
+      DOCMIND_DEEPSEEK_API_KEY: ""
+      FIGURE_SERVICE: ""

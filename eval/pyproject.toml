@@ -33,7 +33,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "PTH"]
 
 [tool.mypy]
 strict = true
-files = ["evalset", "tests"]
+files = ["evalset", "tests", "verify.py"]
 
 [[tool.mypy.overrides]]
 # pypdfium2 ships no type information.

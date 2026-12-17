@@ -1,25 +1,32 @@
-"""Answers to the dev questions, as defined in eval/METRICS.md sections 8 to 12.
+"""Answers to the questions of the evaluation set, as defined in eval/METRICS.md sections 8 to 13.
 
     uv run --project backend --extra ingest python eval/tools/measure_answers.py ask \
         data/eval_private --arms k5,k10,k20
-    # round 2 runs inside Docker, see docs/reports/P3.md section 2
+    uv run --project eval python eval/tools/ask_in_docker.py ...      # runs the step `http`
     uv run --project backend --extra ingest python eval/tools/measure_answers.py sheets \
         data/eval_private 1
-    uv run --project eval python eval/tools/measure_answers.py score data/eval_private 1
+    uv run --project backend --extra ingest python eval/tools/measure_answers.py score \
+        data/eval_private 1
 
 Run from the repository root, after eval/tools/ingest_set.py.
 
-ask     round 1: the real code with a database of its own, a model service and DeepSeek. The key
-        is read from this project's .env and nowhere else. Each arm gives so many passages.
-http    round 2: the running application, asked through its API one question after the other, so
-        that the times are those of a person who waits. Needs DATABASE_URL, SMOKE_PASSWORD and an
-        account; puts the set into a space of it, for the arm `on` with descriptions.
-sheets  files for the judges: the answers of a round to one question side by side, in random
+ask     round 1, dev only: the real code with a database of its own, a model service and DeepSeek.
+        The key is read from this project's .env and nowhere else. Each arm gives so many passages.
+http    round 2 on dev and round 3 on test: the running application, asked through its API one
+        question after the other, so that the times are those of a person who waits. Needs
+        DATABASE_URL, SMOKE_PASSWORD and an account; puts the set into a space of it, for the arm
+        `on` with descriptions. Started again after a break it goes on where it was, see
+        evalset/asking.py. `--split test` runs once: only with the files listed in
+        eval/locks/p3_test.json unchanged, and with the words of whoever released it.
+sheets  rounds 1 and 2: files for the judges, the answers to one question side by side, in random
         order, without the name of the arm. Goes to data/ (private), with images of the pages.
-score   reads the verdicts and writes eval/rows/p3/answers-<round>.jsonl: ids, verdicts and
-        numbers, no text. Prints the tables.
+        For round 3 see eval/tools/judging_sheet.py.
+score   writes eval/rows/p3/answers-<round>.jsonl: ids, verdicts and numbers, no text. Prints the
+        tables. Round 3 takes the verdicts of the owner; before there are any it writes and prints
+        only what needs none. Round 0 is a rehearsal of round 3 on dev, kept in data/.
 
-Only dev questions are ever kept in memory, the others are dropped line by line.
+Only the questions of one split are ever kept in memory, the others are dropped line by line, and
+those of the test split are not read at all before that run was released.
 """
 
 from __future__ import annotations
@@ -32,11 +39,10 @@ import os
 import random
 import sys
 import time
-import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
-from decimal import Decimal
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -47,17 +53,17 @@ sys.path[:0] = [str(EVAL), str(EVAL / "tools"), str(REPO / "backend")]
 from measure_retrieval import (  # noqa: E402
     CACHE,
     TEST_SERVER,
-    TYPES,
     database,
-    dev_questions,
     digest,
     document_id,
     fill,
     has_answer,
+    questions_in,
     read_jsonl,
 )
 
-from evalset import parsing_metrics as pm  # noqa: E402
+from evalset import answer_metrics as am  # noqa: E402
+from evalset import asking, frozen  # noqa: E402
 from evalset import retrieval_metrics as rm  # noqa: E402
 from evalset.judging import trial  # noqa: E402
 
@@ -68,28 +74,27 @@ OWNER = PRIVATE / "trial" / "owner.jsonl"
 SEED = 20261215
 # METRICS section 9: passages for each arm of round 1.
 PASSAGES = {"k5": 5, "k10": 10, "k20": 20}
-ROUNDS = {1: ["k5", "k10", "k20"], 2: ["off", "on"]}
+# 0 is a rehearsal of 3 on the dev questions.
+ROUNDS = {0: ["rehearsal"], 1: ["k5", "k10", "k20"], 2: ["off", "on"], 3: ["test"]}
+BY_OWNER = (0, 3)
+MANIFEST = EVAL / "locks" / "p3_test.json"
+TEST_NOTES = PRIVATE / "answers" / "test.run.json"
 AT_ONCE = 4
 IMAGE_PIXELS = 1200
 Row = dict[str, Any]
 
 
-def dev_refusals(root: Path) -> list[Row]:
-    lock = json.loads((EVAL / "locks" / "private.json").read_text(encoding="utf-8"))
-    dev = set(lock["split"]["files"]["refusal.jsonl"]["dev"])
-    with (root / "refusal.jsonl").open(encoding="utf-8-sig") as lines:
-        questions = (json.loads(line) for line in lines if line.strip())
-        return sorted((q for q in questions if q["id"] in dev), key=lambda q: str(q["id"]))
-
-
-def all_questions(root: Path) -> list[Row]:
-    asked = [question | {"kind": "qa"} for question in dev_questions(root)]
-    return asked + [question | {"kind": "refusal"} for question in dev_refusals(root)]
+def all_questions(root: Path, split: str = "dev") -> list[Row]:
+    if split == "test" and not TEST_NOTES.exists():
+        raise SystemExit("test 还没有放行，它的题目不读")
+    asked = [question | {"kind": "qa"} for question in questions_in(root, "qa.jsonl", split)]
+    refusals = questions_in(root, "refusal.jsonl", split)
+    return asked + [question | {"kind": "refusal"} for question in refusals]
 
 
 def withheld(questions: Iterable[Row]) -> set[str]:
-    """Verdicts that stay out of the repository: those on the ten questions of the trial, until the
-    owner has judged them (METRICS section 12)."""
+    """Verdicts of rounds 1 and 2 that stay out of the repository: those on the ten questions of
+    the trial, until the owner has judged them (METRICS section 12)."""
     return set() if OWNER.exists() else set(trial(questions))
 
 
@@ -122,6 +127,20 @@ class Set:
             "described": chunk.description is not None,
         }
 
+    def cited(self, citations: Iterable[Row]) -> list[Row]:
+        """The same for what the API returned."""
+        return [
+            {
+                "doc": self.names[source["document_id"]],
+                "regions": source["regions"],
+                "text": source["text"],
+                "pages": sorted({region["page"] for region in source["regions"]}),
+                "kind": source["kind"],
+                "ai_description": source["ai_description"],
+            }
+            for source in citations
+        ]
+
     def given(self, question: Row, found: Sequence[Any]) -> Row:
         """Whether the passages had the answer, and all places of a `multi` question."""
         if question["kind"] == "refusal":
@@ -132,7 +151,8 @@ class Set:
         on_pages = [
             item for (item, _), there in zip(chunks, pages, strict=True) if there & {*answers}
         ]
-        row: Row = {"hit": bool(on_pages), "has_answer": has_answer(question, on_pages)}
+        row: Row = {"hit": bool(on_pages), "first_hit": rm.first_hit(pages, answers)}
+        row["has_answer"] = has_answer(question, on_pages)
         if question["type"] == "multi":
             row["places_given"], row["places"] = rm.places_found(pages, answers, self.shows)
         return row
@@ -246,21 +266,50 @@ async def ask(args: argparse.Namespace) -> None:
 async def http(args: argparse.Namespace) -> None:
     import httpx2
     from answer.pipeline import PASSAGES as LIMIT
+    from app.budget import Usage
     from app.config import DatabaseSettings
-    from app.models import ApiCall, Chunk, Membership, Role, Space, User
+    from app.models import ApiCall, Chunk, ChunkEmbedding, Membership, Role, Space, User
     from retrieval.client import HttpModels
-    from retrieval.search import Found, search
+    from retrieval.search import search
+    from spending import CappedLedger, LimitReached
     from sqlalchemy import delete, func, select
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    files = PRIVATE / "answers"
+    target, journal_path = files / f"{args.name}.jsonl", files / f"{args.name}.journal.jsonl"
+    notes_path = files / f"{args.name}.run.json"
+    manifest = ""
+    if args.split == "test":
+        if (args.name, args.arm, args.first) != ("test", "on", None):
+            raise SystemExit("test 只能是 --name test --arm on，问全部的题")
+        if not args.release:
+            raise SystemExit("test 要先放行：--release 写明是谁、什么时候放行的")
+        if (ROWS / "answers-3.jsonl").exists():
+            raise SystemExit("已经有 test 的结果了，不能再跑")
+        try:
+            manifest = frozen.check(REPO, MANIFEST)
+        except ValueError as exc:
+            raise SystemExit(f"不跑：{exc}") from exc
+    if target.exists() and not notes_path.exists():
+        raise SystemExit(f"{target.name} 是以前的结果，换一个 --name")
+    try:
+        notes = asking.begin(notes_path, journal_path, manifest, args.release, now())
+    except asking.Refused as exc:
+        raise SystemExit(f"不跑：{exc}") from exc
+    journal = asking.Journal(journal_path)
+    questions = {q["id"]: q for q in all_questions(args.dir, args.split)[: args.first]}
 
     engine = create_async_engine(DatabaseSettings().sqlalchemy_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     models, known = HttpModels(args.models), Set(args.dir)
+    ledger = CappedLedger(PRIVATE / args.spent)
     name = f"eval-{args.arm}"
+    ready = select(Space.id).join(Membership).join(User).where(User.email == args.email)
     async with sessions() as session:
-        space = await session.scalar(select(Space.id).where(Space.name == name))
+        space = await session.scalar(ready.where(Space.name == name))
     if space is None:
-        # Not both at once: the ids of the documents are the same in the two sets.
+        # Not both sets at once: the ids of the documents are the same in them. A space without a
+        # member was not filled to the end.
         async with sessions.begin() as session:
             await session.execute(delete(Space).where(Space.name.like("eval-%")))
         folder = CACHE / f"{args.dir.resolve().name}-descriptions" if args.arm == "on" else None
@@ -268,9 +317,29 @@ async def http(args: argparse.Namespace) -> None:
         async with sessions.begin() as session:
             user = await session.scalar(select(User.id).where(User.email == args.email))
             session.add(Membership(space_id=space, user_id=user, role=Role.OWNER))
+    async with sessions() as session:
+        vectors = select(ChunkEmbedding.chunk_id)
+        missing = await session.scalar(
+            select(func.count()).select_from(Chunk).where(Chunk.id.not_in(vectors))
+        )
+    if missing:
+        raise SystemExit(f"{missing} 块还没有向量")
+    notes["versions"] = [*notes.get("versions", []), await model_version(sessions, ledger)]
+    asking.save(notes_path, notes)
+
+    async def count_usage(line: Row) -> None:
+        """What the large model used for this request: one call in its time, or none."""
+        begun, done = (datetime.fromisoformat(line[key]) for key in ("at", "finished"))
+        in_time = ApiCall.created_at.between(begun, done)
+        async with sessions() as session:
+            call = await session.scalar(select(ApiCall).where(in_time))
+        usage = {"input_tokens": 0, "output_tokens": 0, "seconds": 0.0}
+        if call is not None:
+            usage = {key: getattr(call, key) for key in usage}
+            ledger.record(Usage(purpose="answer", model=call.model, **usage))
+        journal.add({"id": line["id"], "usage": usage})
 
     origin = os.environ.get("PUBLIC_URL", "http://localhost:3000")
-    rows = []
     async with httpx2.AsyncClient(
         base_url=args.api, headers={"Origin": origin}, timeout=120, trust_env=False
     ) as client:
@@ -279,44 +348,96 @@ async def http(args: argparse.Namespace) -> None:
         login.raise_for_status()
         # The cookie is for https, so the client would not send it by itself.
         client.headers["Cookie"] = login.headers["set-cookie"].split(";", 1)[0]
-        for question in all_questions(args.dir):
-            row: Row = {"id": question["id"], "arm": args.arm, "kind": question["kind"]}
-            row |= {"reason": "", "text": "", "cited": []}
-            row["at"] = datetime.now(UTC).isoformat(timespec="seconds")
-            async with sessions() as session:
-                before = await session.scalar(select(func.count()).select_from(ApiCall))
+
+        async def ask_it(id_: str) -> Row:
+            ledger.check()
+            line: Row = {"id": id_, "at": now(), "status": None, "body": None, "reason": ""}
+            body = {"question": questions[id_]["question"]}
             started = time.perf_counter()
-            response = await client.post(
-                f"/spaces/{space}/questions", json={"question": question["question"]}
-            )
-            row["total_seconds"] = round(time.perf_counter() - started, 3)
-            body = response.json()
-            async with sessions() as session:
-                if response.status_code == 200:
-                    row["status"] = "answered" if body["answered"] else "not_found"
-                    ids = [source["chunk_id"] for source in body["citations"]]
-                    if ids:
-                        row["text"] = body["answer"]
-                    chunks = [await session.get_one(Chunk, uuid.UUID(chunk)) for chunk in ids]
-                    row["cited"] = [known.chunk(Found(chunk, "", 0, 0, 0)) for chunk in chunks]
-                else:
-                    row["status"], row["reason"] = "rejected", f"{response.status_code} {body}"
-                newest = select(ApiCall).order_by(ApiCall.created_at.desc()).limit(1)
-                call = await session.scalar(newest)
-                made = await session.scalar(select(func.count()).select_from(ApiCall))
-                asked = made != before and call is not None
-                row["input_tokens"] = call.input_tokens if asked else 0
-                row["output_tokens"] = call.output_tokens if asked else 0
-                row["seconds"] = call.seconds if asked else 0
-                # What the application gave to the large model: the same search once more.
-                found = await search(session, models, space, question["question"], limit=LIMIT)
-            row["given"] = [known.chunk(item) for item in found]
-            row["top"] = found[0].similarity
-            row |= known.given(question, found)
-            rows.append(row)
-            write_jsonl(PRIVATE / "answers" / f"{args.arm}.jsonl", rows)
+            try:
+                response = await client.post(f"/spaces/{space}/questions", json=body)
+                line["total_seconds"] = round(time.perf_counter() - started, 3)
+                line["status"] = response.status_code
+                if response.headers.get("content-type", "").startswith("application/json"):
+                    line["body"] = response.json()
+                if line["status"] != 200:
+                    said = line["body"] if isinstance(line["body"], dict) else {}
+                    # Not every detail is a code: one about a bad request quotes the question.
+                    is_code = isinstance(said.get("detail"), str)
+                    line["reason"] = said["detail"] if is_code else f"HTTP {line['status']}"
+            except httpx2.TransportError as exc:
+                line["reason"] = type(exc).__name__
+            return line | {"finished": now()}
+
+        async def pause() -> None:
+            await asyncio.sleep(args.pause)
+
+        try:
+            await asking.ask_all(list(questions), journal, ask_it, pause, count_usage)
+        except (asking.Interrupted, LimitReached) as exc:
+            done = sum(journal.result(id_) is not None for id_ in questions)
+            raise SystemExit(f"停在 {done}/{len(questions)}：{exc}。修好以后再运行一次") from exc
+
+    rows = []
+    for question in questions.values():
+        line = journal.result(question["id"])
+        row: Row = {"id": question["id"], "arm": args.name, "kind": question["kind"]}
+        last = line or journal.requests(question["id"])[-1]
+        row |= {"status": "error", "reason": last["reason"], "text": "", "cited": []}
+        row["at"] = last["at"]
+        usage = {"input_tokens": 0, "output_tokens": 0, "seconds": 0.0}
+        if line is not None:
+            if journal.usage(question["id"]) is None:  # it died right after the answer came
+                await count_usage(line)
+            usage = journal.usage(question["id"]) or usage
+            row["status"], body = "rejected", line["body"]
+            if line["status"] == 200:
+                row["status"] = "answered" if body["answered"] else "not_found"
+                if body["answered"]:
+                    row["text"], row["cited"] = body["answer"], known.cited(body["citations"])
+            row["total_seconds"] = line["total_seconds"]
+        async with sessions() as session:
+            # What the application gave to the large model: the same search once more.
+            found = await search(session, models, space, question["question"], limit=LIMIT)
+        row["given"] = [known.chunk(item) for item in found]
+        row["top"] = found[0].similarity
+        rows.append(row | usage | known.given(question, found))
+    write_jsonl(target, rows)
+    notes["versions"].append(await model_version(sessions, ledger))
+    # More than none means the database was not the one of the run, and the cost is too low.
+    unpaid = sum(row["status"] == "answered" and not row["input_tokens"] for row in rows)
+    notes |= {"finished": now(), "breaks": journal.breaks(), "passages": LIMIT}
+    notes["answers_without_usage"] = unpaid
+    asking.save(notes_path, notes)
     await engine.dispose()
-    print(args.arm, LIMIT, "passages;", counts(rows))
+    failed = {name: sum(row["status"] == name for row in rows) for name in am.FAILED}
+    print(f"{args.name}：{len(rows)} 道题都问完了，中间断过 {len(notes['started']) - 1} 次")
+    print(f"没有给出回答：出处检查丢弃 {failed['rejected']} 道，服务报错 {failed['error']} 道")
+    if unpaid:
+        print(f"注意：{unpaid} 个回答没有找到用量，费用会偏低")
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+async def model_version(sessions: Any, ledger: Any) -> Row:
+    """Which version of the model answers now. The application does not say, so it is asked
+    directly, about nothing in particular."""
+    from answer.llm import ChatService, NoCompletion
+    from app.providers import DEEPSEEK
+
+    version = "没有密钥，没有问"
+    if key := os.environ.get(DEEPSEEK.key_name, ""):
+        try:
+            done = await ChatService(DEEPSEEK, key, sessions).complete(
+                [{"role": "user", "content": "Reply with the word OK."}]
+            )
+            ledger.record(done.usage)
+            version = done.version
+        except NoCompletion as exc:
+            version = f"没有问到：{exc}"
+    return {"at": now(), "version": version}
 
 
 def counts(rows: Iterable[Row]) -> str:
@@ -430,17 +551,6 @@ def sheets(args: argparse.Namespace) -> None:
 # --- score ----------------------------------------------------------------------------------------
 
 
-def costs(row: Row) -> tuple[float, float]:
-    """Off-peak and peak, in yuan."""
-    tokens = row["input_tokens"], row["output_tokens"]
-    price = {"off": (1, 4), "peak": (2, 8)}  # deepseek-flash, backend/app/budget.py
-    off, peak = (
-        float(sum(Decimal(p) * t for p, t in zip(price[when], tokens, strict=True)) / 1_000_000)
-        for when in ("off", "peak")
-    )
-    return off, peak
-
-
 def judged(round_: int) -> dict[tuple[str, str], Row]:
     """(question, arm) -> verdict. Every answer needs exactly one."""
     folder = PRIVATE / "judge" / f"round-{round_}"
@@ -462,124 +572,138 @@ def judged(round_: int) -> dict[tuple[str, str], Row]:
     return result
 
 
-def middle_and_p95(values: Iterable[float]) -> str:
-    ordered = sorted(values)
-    high = ordered[min(len(ordered) - 1, round(0.95 * (len(ordered) - 1)))]
-    return f"{ordered[len(ordered) // 2]:.2f} / {high:.2f}"
+def by_owner(name: str, rows: Iterable[Row]) -> dict[str, Row] | None:
+    """What the owner said about each answer, with what both raters said at first. None if the
+    owner has not judged yet."""
+    folder = PRIVATE / name
+    if not (folder / "owner.jsonl").exists():
+        return None
+    first = {row["question_id"]: row for row in read_jsonl(folder / "owner.jsonl")}
+    final = dict(first)
+    if (folder / "owner_final.jsonl").exists():  # after a second look at where they differ
+        final |= {row["question_id"]: row for row in read_jsonl(folder / "owner_final.jsonl")}
+    files = sorted(folder.glob("second_rater*.jsonl"))
+    rater = {row["question_id"]: row for path in files for row in read_jsonl(path)}
+    wanted = {row["id"] for row in rows if row["status"] not in am.FAILED}
+    for who, verdicts in {"owner": first, "final": final, "second rater": rater}.items():
+        if verdicts.keys() != wanted:
+            raise SystemExit(f"{who}: {sorted(verdicts.keys() ^ wanted)}")
+
+    def short(row: Row) -> Row:
+        return {"verdict": row["verdict"], "support": row["support"]}
+
+    return {
+        id_: short(final[id_]) | {"first": short(first[id_]), "rater": short(rater[id_])}
+        for id_ in wanted
+    }
 
 
-def ratio(part: int, whole: int) -> str:
-    low, high = pm.wilson(part, whole)
-    return f"{part}/{whole}，{part / whole:.1%}（{low:.1%}–{high:.1%}）"
+# What tells whether a question was refused, directly or not (METRICS section 13).
+TELLING = ("status", "reason", "cited", "output_tokens", "seconds", "total_seconds", "at")
 
 
 def score(args: argparse.Namespace) -> None:
-    questions = {question["id"]: question for question in all_questions(args.dir)}
-    verdicts = judged(args.round)
-    hidden = withheld(questions.values())
-    arms = ROUNDS[args.round]
-    rows: dict[str, list[Row]] = {}
+    owner, arms = args.round in BY_OWNER, ROUNDS[args.round]
+    split = "test" if args.round == 3 else "dev"
+    questions = {question["id"]: question for question in all_questions(args.dir, split)}
+    by_judges = {} if owner else judged(args.round)
+    hidden = set() if owner else withheld(questions.values())
+    full: dict[str, list[Row]] = {}
     for arm in arms:
-        rows[arm] = []
-        for row in read_jsonl(PRIVATE / "answers" / f"{arm}.jsonl"):
+        full[arm] = []
+        answers = read_jsonl(PRIVATE / "answers" / f"{arm}.jsonl")
+        verdicts = by_owner(arm, answers) if owner else None
+        for row in answers:
             question = questions[row["id"]]
-            verdict = verdicts.get((row["id"], arm))
-            if question["kind"] == "qa":
-                word = verdict["verdict"] if verdict else "wrong"
+            said = (verdicts or {}).get(row["id"]) if owner else by_judges.get((row["id"], arm))
+            if not owner and question["kind"] == "refusal" and row["status"] == "not_found":
+                said = {"verdict": "right", "support": None}  # the judges did not get to see these
+            new: Row = {"type": question["type"]}
+            if owner and verdicts is None and row["status"] not in am.FAILED:
+                hidden.add(row["id"])
             else:
-                word = "right" if row["status"] == "not_found" else "wrong"
-                if verdict and verdict["verdict"] == "right":
-                    word = "right_correction"
-            rows[arm].append(
-                row
-                | {"type": question["type"], "verdict": word}
-                | {"support": verdict.get("support") if verdict else None}
-            )
-
-    def of(arm: str, kind: str, type_: str | None = None) -> list[Row]:
-        return [r for r in rows[arm] if r["kind"] == kind and type_ in (None, r["type"])]
-
-    def right(part: Iterable[Row]) -> int:
-        return sum(row["verdict"] == "right" for row in part)
-
-    table: dict[str, list[str]] = defaultdict(list)
-    for arm in arms:
-        qa, refusals = of(arm, "qa"), of(arm, "refusal")
-        answered = [row for row in qa if row["status"] == "answered"]
-        table["对"].append(ratio(right(qa), len(qa)))
-        table["部分对"].append(str(sum(r["verdict"] == "partial" for r in qa)))
-        table["错，给了回答"].append(str(sum(r["verdict"] == "wrong" for r in answered)))
-        table["错，说资料里没有"].append(str(sum(r["status"] == "not_found" for r in qa)))
-        table["错，出处检查丢弃或服务出错"].append(
-            str(sum(r["status"] not in ("answered", "not_found") for r in qa))
-        )
-        refused = sum(r["verdict"] == "right" for r in refusals)
-        corrected = sum(r["verdict"] == "right_correction" for r in refusals)
-        table["拒答题对了"].append(ratio(refused + corrected, len(refusals)))
-        table["其中只算说资料里没有"].append(str(refused))
-        known = [row["support"] for row in answered if row["support"] is not None]
-        if known:
-            table["引用支持回答"].append(ratio(sum(known), len(known)))
-        known = [row["has_answer"] for row in qa if row["has_answer"] is not None]
-        table["给到的块里有完整答案"].append(f"{sum(known)}/{len(known)}")
-        multi = of(arm, "qa", "multi")
-        full = sum(row["places_given"] == row["places"] for row in multi)
-        table["综合题，每一处都给到了"].append(f"{full}/{len(multi)}")
-        everything = rows[arm]
-        n = len(everything)
-        for name in ("input_tokens", "output_tokens"):
-            table[f"平均 {name}"].append(f"{sum(r[name] for r in everything) / n:.0f}")
-        money = [costs(row) for row in everything]
-        table["每题费用，空闲 / 高峰（元）"].append(
-            f"{sum(m[0] for m in money) / n:.4f} / {sum(m[1] for m in money) / n:.4f}"
-        )
-        table["大模型耗时，中位数 / p95（秒）"].append(
-            middle_and_p95(row["seconds"] for row in everything)
-        )
-        if "total_seconds" in everything[0]:
-            table["全程耗时，中位数 / p95（秒）"].append(
-                middle_and_p95(row["total_seconds"] for row in everything)
-            )
-    for type_ in TYPES:
+                new["verdict"] = am.word(row["kind"], row["status"], said and said["verdict"])
+                new["support"] = said and said["support"]
+            if owner:
+                new["lang"] = question["lang"]
+                new |= {name: said[name] for name in ("first", "rater")} if said else {}
+            full[arm].append(row | new)
+    if owner and not hidden:
+        [rows] = full.values()
+        tables({"第一次判": am.at_first(rows), "再看以后": rows}, with_verdicts=True)
+    else:
+        tables(full, with_verdicts=not owner)
+        if len(full) > 1:
+            compare(full)
+    if args.show and not hidden:
         for arm in arms:
-            part = of(arm, "qa", type_)
-            table[f"{type_}，对"].append(f"{right(part)}/{len(part)}")
-    print("| | " + " | ".join(arms) + " |\n|---|" + "---|" * len(arms))
-    for label, cells in table.items():
-        print(f"| {label} | {' | '.join(cells)} |")
-
-    print("\n| 比较 | 只有前者对 | 只有后者对 | p |\n|---|---|---|---|")
-    for number, first in enumerate(arms):
-        for second in arms[number + 1 :]:
-            pairs = [[r["verdict"] == "right" for r in of(arm, "qa")] for arm in (first, second)]
-            only_first, only_second, p = rm.compare(*pairs)
-            print(f"| {first} 和 {second} | {only_first} | {only_second} | {p:.3f} |")
-    if args.show:  # ids with verdicts: not for the report before the owner has judged the ten
-        print("\n试判的 10 道：", "、".join(trial(questions.values())))
-        for arm in arms:
-            bad = [r for r in rows[arm] if not r["verdict"].startswith("right")]
+            bad = [r for r in full[arm] if not am.is_right(r)]
             print(arm, "、".join(f"{r['id']}({r['verdict']},{r['status']})" for r in bad))
 
     out = []
-    for arm in arms:
-        for row in rows[arm]:
-            kept = {k: row[k] for k in ("id", "arm", "kind", "type", "status", "reason")}
-            kept["cited"] = len(row["cited"])
-            for name in ("hit", "has_answer", "places", "places_given"):
-                if name in row:
-                    kept[name] = row[name]
-            kept["top"] = round(row["top"], 4)
-            for name in ("input_tokens", "output_tokens", "seconds", "total_seconds", "at"):
-                if name in row:
-                    kept[name] = row[name]
-            if row["id"] in hidden:
-                kept["withheld"] = True
-                for name in ("status", "reason", "cited", "output_tokens"):  # these would tell
-                    del kept[name]
-            else:
-                kept["verdict"], kept["support"] = row["verdict"], row["support"]
-            out.append(kept)
-    write_jsonl(ROWS / f"answers-{args.round}.jsonl", out)
+    for row in (row for arm in arms for row in full[arm]):
+        kept = {k: row[k] for k in ("id", "arm", "kind", "type", "status", "reason")}
+        kept["cited"] = len(row["cited"])
+        for name in ("lang", "hit", "first_hit", "has_answer", "places", "places_given"):
+            if name in row:
+                kept[name] = row[name]
+        kept["top"] = round(row["top"], 4)
+        for name in ("input_tokens", "output_tokens", "seconds", "total_seconds", "at"):
+            if name in row:
+                kept[name] = row[name]
+        if row["id"] in hidden:
+            kept = {k: v for k, v in kept.items() if k not in TELLING} | {"withheld": True}
+        else:
+            kept |= {k: row[k] for k in ("verdict", "support", "first", "rater") if k in row}
+        out.append(kept)
+    folder = PRIVATE / "rehearsal" if args.round == 0 else ROWS
+    write_jsonl(folder / f"answers-{args.round}.jsonl", out)
+    if owner:
+        [arm] = arms
+        notes = json.loads((PRIVATE / "answers" / f"{arm}.run.json").read_text(encoding="utf-8"))
+        # The journal says what happened when, this only that something did.
+        asking.save(folder / f"answers-{args.round}.run.json", notes | am.summary(full[arm]))
+
+
+def tables(full: dict[str, list[Row]], with_verdicts: bool) -> None:
+    table: dict[str, list[str]] = defaultdict(list)
+    for rows in full.values():
+        if with_verdicts:
+            said = am.judged(rows)
+            table["对"].append(said.right.text())
+            table["部分对"].append(str(said.partial))
+            table["错，给了回答"].append(str(said.wrong_answer))
+            table["错，说资料里没有"].append(str(said.wrong_refusal))
+            table["拒答题对了"].append(said.refusals.text())
+            table["其中只算说资料里没有"].append(str(said.plain_refusals.part))
+            table["引用支持回答"].append(said.support.text() if said.support else "没有判")
+        found = am.measured(rows)
+        table["没有给出回答：丢弃 / 报错"].append(" / ".join(map(str, found.failed.values())))
+        table["Recall@5"].append(found.recall_at_5.text() if found.recall_at_5 else "没有记")
+        table["给到的块里有完整答案"].append(str(found.has_answer))
+        table["综合题，每一处都给到了"].append(str(found.all_places))
+        table["平均输入 token"].append(f"{found.input_tokens:.0f}")
+        table["平均输出 token"].append(f"{found.output_tokens:.0f}")
+        table["每题费用，空闲 / 高峰（元）"].append(f"{found.cost_off:.4f} / {found.cost_peak:.4f}")
+        for label, values in {
+            "大模型耗时，中位数 / p95（秒）": found.seconds,
+            "全程耗时，中位数 / p95（秒）": found.total_seconds,
+        }.items():
+            cell = f"{am.middle(values):.2f} / {am.p95(values):.2f}" if values else "没有记"
+            table[label].append(cell)
+        for type_ in am.TYPES if with_verdicts else []:
+            table[f"{type_}，对"].append(str(am.right_by(rows, "type", type_)))
+    print("| | " + " | ".join(full) + " |\n|---|" + "---|" * len(full))
+    for label, cells in table.items():
+        print(f"| {label} | {' | '.join(cells)} |")
+
+
+def compare(full: dict[str, list[Row]]) -> None:
+    print("\n| 比较 | 只有前者对 | 只有后者对 | p |\n|---|---|---|---|")
+    for first, second in combinations(full, 2):
+        pairs = [[am.is_right(r) for r in am.of(full[arm], "qa")] for arm in (first, second)]
+        only_first, only_second, p = rm.compare(*pairs)
+        print(f"| {first} 和 {second} | {only_first} | {only_second} | {p:.3f} |")
 
 
 def main() -> None:
@@ -589,7 +713,8 @@ def main() -> None:
         step = steps.add_parser(name)
         step.add_argument("dir", type=Path, help="the evaluation set folder")
         if name in ("sheets", "score"):
-            step.add_argument("round", type=int, choices=list(ROUNDS))
+            rounds = [1, 2] if name == "sheets" else list(ROUNDS)
+            step.add_argument("round", type=int, choices=rounds)
         if name == "sheets":
             step.add_argument("--batches", type=int, default=4)
         if name == "score":
@@ -600,7 +725,13 @@ def main() -> None:
             step.add_argument("--models", default="http://127.0.0.1:8100")
             step.add_argument("--server", default=TEST_SERVER)
         if name == "http":
-            step.add_argument("--arm", choices=ROUNDS[2], required=True)
+            step.add_argument("--name", required=True, help="of the files with the answers")
+            step.add_argument("--split", choices=["dev", "test"], default="dev")
+            step.add_argument("--arm", choices=ROUNDS[2], default="on")
+            step.add_argument("--first", type=int, help="dev only: not all questions")
+            step.add_argument("--release", default="", help="test only: who released it, and when")
+            step.add_argument("--pause", type=float, default=asking.PAUSE_SECONDS)
+            step.add_argument("--spent", default="spent.jsonl", help="where the costs are kept")
             step.add_argument("--email", required=True, help="an account of the application")
             step.add_argument("--api", default="http://backend:8000")
             step.add_argument("--models", default="http://models:8100")

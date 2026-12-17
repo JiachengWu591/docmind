@@ -1,0 +1,7 @@
+# The services on the same 4 CPUs, as on the server, to measure how long an answer takes
+# (eval/METRICS.md sections 6 and 12). Used by eval/tools/ask_in_docker.py.
+services:
+  db: {cpuset: "0-3"}
+  backend: {cpuset: "0-3"}
+  models: {cpuset: "0-3"}
+  worker: {cpuset: "0-3"}

@@ -39,6 +39,7 @@ jobs:
   eval:
     # Evaluation set tools. pytest also checks the committed public demo set against its lock;
     # the private set is not in the repository, so its fingerprint test is skipped here.
+    # verify.py makes the tables of the reports and the README again from the committed results.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,6 +54,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest -q
+      - run: uv run python verify.py
 
   frontend:
     runs-on: ubuntu-latest

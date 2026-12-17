@@ -62,12 +62,17 @@ def read_jsonl(path: Path) -> list[Row]:
     return [json.loads(line) for line in lines if line.strip()]
 
 
-def dev_questions(root: Path) -> list[Row]:
+def questions_in(root: Path, file: str, split: str) -> list[Row]:
+    """The questions of one file and one split. The others are dropped line by line."""
     lock = json.loads((EVAL / "locks" / "private.json").read_text(encoding="utf-8"))
-    dev = set(lock["split"]["files"]["qa.jsonl"]["dev"])
-    with (root / "qa.jsonl").open(encoding="utf-8-sig") as lines:
+    wanted = set(lock["split"]["files"][file][split])
+    with (root / file).open(encoding="utf-8-sig") as lines:
         questions = (json.loads(line) for line in lines if line.strip())
-        return sorted((q for q in questions if q["id"] in dev), key=lambda q: str(q["id"]))
+        return sorted((q for q in questions if q["id"] in wanted), key=lambda q: str(q["id"]))
+
+
+def dev_questions(root: Path) -> list[Row]:
+    return questions_in(root, "qa.jsonl", "dev")
 
 
 # --- The space ------------------------------------------------------------------------------------
@@ -247,7 +252,7 @@ def digest(path: Path) -> str:
 
 def has_answer(question: Row, found: Iterable[Any]) -> bool | None:
     """All points in one of these chunks, for `multi` in all of them together. None: cannot say."""
-    if question["id"] in BY_HAND:
+    if question["id"] in BY_HAND or question["type"] == "formula":
         return None
     texts = [item.passage for item in found]
     points = question["answer_points"]
