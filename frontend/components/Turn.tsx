@@ -30,7 +30,7 @@ export function Turn({
   onOpen,
   onAgain,
   onRetry,
-  onExpired,
+  onOver,
 }: {
   asked: Asked;
   space: string;
@@ -41,7 +41,7 @@ export function Turn({
   onAgain: (question: string) => void;
   /** The same question once more, in the place of the one that did not work. */
   onRetry: () => void;
-  onExpired: () => void;
+  onOver: (error: unknown) => void;
 }) {
   const { answer, question, problem } = asked;
   return (
@@ -77,7 +77,7 @@ export function Turn({
           space={space}
           answer={answer.answer_id}
           question={question}
-          onExpired={onExpired}
+          onOver={onOver}
         />
       )}
     </article>

@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import * as api from "@/lib/api";
-import { ApiError, explain, isExpired } from "@/lib/errors";
+import { ApiError, explain, isOver } from "@/lib/errors";
 import { useDocuments } from "@/lib/hooks";
 import type { Citation, Doc, Me } from "@/lib/types";
 
@@ -16,14 +16,22 @@ import { Viewer, type Shown } from "./Viewer";
 /** One space: its files, the questions asked in it, and the document that is open. */
 export function Desk({
   space,
+  shared,
   me,
+  left,
+  onLeft,
   onFailed,
 }: {
   space: string;
+  /** Others are in it too. */
+  shared: boolean;
   me: Me;
-  onFailed: (error: unknown) => void;
+  left: number;
+  onLeft: (questions: number) => void;
+  onFailed: (error: unknown, space: string) => void;
 }) {
-  const { documents, refresh } = useDocuments(space, onFailed);
+  const failed = useCallback((error: unknown) => onFailed(error, space), [onFailed, space]);
+  const { documents, refresh } = useDocuments(space, shared, failed);
   const [turns, setTurns] = useState<Asked[]>([]);
   const [shown, setShown] = useState<Shown | null>(null);
   const [source, setSource] = useState<Citation | null>(null);
@@ -31,8 +39,6 @@ export function Desk({
   const [tab, setTab] = useState<"ask" | "files">("ask");
   const next = useRef(1);
   const opener = useRef<Element | null>(null);
-
-  const expired = useCallback(() => onFailed(new ApiError(401, "SESSION_EXPIRED")), [onFailed]);
 
   async function ask(question: string, instead?: number) {
     const id = next.current++;
@@ -43,9 +49,12 @@ export function Desk({
     const finish = (result: Partial<Asked>) =>
       setTurns((all) => all.map((turn) => (turn.id === id ? { ...turn, ...result } : turn)));
     try {
-      finish({ answer: await api.ask(space, question) });
+      const answer = await api.ask(space, question);
+      finish({ answer });
+      onLeft(answer.questions_left);
     } catch (error) {
-      if (isExpired(error)) return expired();
+      if (isOver(error)) return failed(error);
+      if (error instanceof ApiError && error.code === "DAILY_LIMIT") onLeft(0);
       finish({ problem: explain(error, "没有问到") });
     }
   }
@@ -101,16 +110,17 @@ export function Desk({
         onChange={refresh}
         onOpen={openDocument}
         onSummarize={(doc) => void ask(`总结《${doc.filename}》。`)}
-        onExpired={expired}
+        onOver={failed}
       />
       <Ask
         space={space}
         documents={documents ?? []}
         turns={turns}
+        left={left}
         open={source}
         onAsk={(question, instead) => void ask(question, instead)}
         onOpen={openSource}
-        onExpired={expired}
+        onOver={failed}
       />
       {shown && (
         <Viewer
@@ -118,7 +128,7 @@ export function Desk({
           space={space}
           shown={shown}
           onClose={close}
-          onExpired={expired}
+          onOver={failed}
         />
       )}
     </div>

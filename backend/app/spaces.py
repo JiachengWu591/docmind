@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import CurrentUser
 from app.db import SessionDep
-from app.models import Document, Membership, Role, Space, SpaceKind, User
+from app.models import Document, Invitation, Membership, Role, Space, SpaceKind, User
 from app.storage import Storage
 
 router = APIRouter(prefix="/spaces", tags=["spaces"])
@@ -110,7 +110,7 @@ class OwnerChange(BaseModel):
     user_id: uuid.UUID
 
 
-def _space_out(space: Space, role: Role) -> SpaceOut:
+def space_out(space: Space, role: Role) -> SpaceOut:
     return SpaceOut(id=space.id, name=space.name, kind=space.kind, role=role)
 
 
@@ -123,7 +123,7 @@ async def list_spaces(user: CurrentUser, session: SessionDep) -> list[SpaceOut]:
         .where(Membership.user_id == user.id)
         .order_by(Space.personal_user_id.is_(None), Space.created_at, Space.id)
     )
-    return [_space_out(space, role) for space, role in rows]
+    return [space_out(space, role) for space, role in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -132,12 +132,12 @@ async def create_group(body: SpaceCreate, user: CurrentUser, session: SessionDep
     space = Space(name=body.name, memberships=[Membership(user_id=user.id, role=Role.OWNER)])
     session.add(space)
     await session.commit()
-    return _space_out(space, Role.OWNER)
+    return space_out(space, Role.OWNER)
 
 
 @router.get("/{space_id}")
 async def get_space(access: AnyMember) -> SpaceOut:
-    return _space_out(access.space, access.role)
+    return space_out(access.space, access.role)
 
 
 @router.delete("/{space_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -185,7 +185,11 @@ async def add_member(body: MemberAdd, access: GroupOwner, session: SessionDep) -
 
 @router.delete("/{space_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_member(user_id: uuid.UUID, access: AnyMemberLocked, session: SessionDep) -> None:
-    """Leave a group, or remove someone from a group you own. Their files stay in the group."""
+    """Leave a group, or remove someone from a group you own. Their files stay in the group.
+
+    When the owner removes somebody, the open invitations go as well, or an old link would let
+    the person in again a minute later.
+    """
     if user_id == access.user.id:
         if access.role is Role.OWNER:
             # Hand the group over or dissolve it first. Also covers personal spaces.
@@ -196,6 +200,8 @@ async def remove_member(user_id: uuid.UUID, access: AnyMemberLocked, session: Se
     if membership is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "MEMBER_NOT_FOUND")
     await session.delete(membership)
+    if user_id != access.user.id:
+        await session.execute(delete(Invitation).where(Invitation.space_id == access.space.id))
     await session.commit()
 
 

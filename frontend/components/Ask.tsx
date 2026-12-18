@@ -8,13 +8,24 @@ import { isBusy, type Citation, type Doc } from "@/lib/types";
 
 import { Turn, type Asked } from "./Turn";
 
+/** Only near the end: before that nobody needs to think about it. */
+function Left({ questions }: { questions: number }) {
+  if (questions > 10) return null;
+  return (
+    <strong>
+      {questions ? `今天还能问 ${questions} 次。` : "今天的提问次数用完了，北京时间 0 点重新算。"}
+    </strong>
+  );
+}
+
 export function Ask({
   space,
   documents,
   turns,
   onAsk,
   onOpen,
-  onExpired,
+  onOver,
+  left,
   open,
 }: {
   space: string;
@@ -24,7 +35,9 @@ export function Ask({
   open: Citation | null;
   onAsk: (question: string, instead?: number) => void;
   onOpen: (citation: Citation) => void;
-  onExpired: () => void;
+  onOver: (error: unknown) => void;
+  /** How many more questions today. */
+  left: number;
 }) {
   const [draft, setDraft] = useState("");
   const waiting = turns.some((turn) => !turn.answer && !turn.problem);
@@ -89,7 +102,7 @@ export function Ask({
             onOpen={onOpen}
             onAgain={(question) => !waiting && onAsk(question)}
             onRetry={() => !waiting && onAsk(turn.question, turn.id)}
-            onExpired={onExpired}
+            onOver={onOver}
           />
         ))}
       </div>
@@ -123,6 +136,7 @@ export function Ask({
           <span id={`${id}h`} className="soft small">
             <span className="mouse">回车发送，Shift+回车换行。</span>
             问答只留在这个页面上，刷新就没有了。
+            <Left questions={left} />
             {draft.length > QUESTION_LENGTH - 100 && ` 还能写 ${QUESTION_LENGTH - draft.length} 个字。`}
           </span>
           <button type="submit" className="main" disabled={waiting || !ready || !draft.trim()}>

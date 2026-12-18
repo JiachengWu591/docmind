@@ -23,6 +23,24 @@ export function size(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 }
 
+/** "12月19日 00:00", where the person is, or in another time zone. */
+export function moment(at: string, timeZone?: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "过一阵";
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  }).formatToParts(date);
+  const { month, day, hour, minute } = Object.fromEntries(
+    parts.map((part) => [part.type, part.value]),
+  );
+  return `${month}月${day}日 ${hour}:${minute}`;
+}
+
 /** "第 3 页", "第 3–5 页", "第 3、7 页"; slides are counted as slides. */
 export function pagesText(pages: number[], kind: string | undefined): string {
   const parts: string[] = [];

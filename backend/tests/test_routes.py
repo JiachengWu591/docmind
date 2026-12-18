@@ -28,11 +28,12 @@ from tests.fake_models import FakeModels
 from tests.files import make_image, make_pdf
 from tests.test_search import MINE, QUESTION, add_document
 
-# Work without login.
+# Work without login, and why. Anybody at all can call these.
 PUBLIC = {
-    ("GET", "/health"),
-    ("POST", "/auth/login"),
-    ("POST", "/auth/reset-password"),
+    ("GET", "/health"): "for monitoring, no data of anybody",
+    ("POST", "/auth/login"): "this is the login",
+    ("POST", "/auth/reset-password"): "the link is the proof: whoever has it forgot the password",
+    ("POST", "/auth/register"): "the link is the proof: whoever has it has no account yet",
 }
 # Need login, and only ever touch what belongs to the caller. Adding a route here is a claim that
 # no other person's data can be reached through it, so look twice.
@@ -41,6 +42,8 @@ OWN_DATA = {
     ("GET", "/me"),
     ("GET", "/spaces"),
     ("POST", "/spaces"),
+    # Adds the caller to the group of a link, see test_invitations.py for links that do not work.
+    ("POST", "/invitations/join"),
 }
 
 
@@ -56,7 +59,9 @@ def list_routes(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def unclassified(routes: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    return {r for r in routes - PUBLIC - OWN_DATA if not r[1].startswith("/spaces/{space_id}")}
+    return {
+        r for r in routes - PUBLIC.keys() - OWN_DATA if not r[1].startswith("/spaces/{space_id}")
+    }
 
 
 # Building the app does not connect to the database.
@@ -77,7 +82,7 @@ def fill(path: str, **values: object) -> str:
 def test_every_route_is_classified(app: FastAPI) -> None:
     routes = list_routes(app)
     assert unclassified(routes) == set(), "check who may call these, then add them to a list"
-    assert routes >= PUBLIC | OWN_DATA, "a listed route no longer exists"
+    assert routes >= PUBLIC.keys() | OWN_DATA, "a listed route no longer exists"
     documented = {
         (method.upper(), path)
         for path, methods in app.openapi()["paths"].items()
@@ -151,6 +156,7 @@ class Group:
 
     id: str
     document_id: str
+    invitation_id: str
     owner: Person
     member: Person
     # Has an account and could be added.
@@ -159,12 +165,13 @@ class Group:
 
     def send(self, client: TestClient, method: str, path: str, **instead: object) -> Response:
         ids = {"space_id": self.id, "document_id": self.document_id, "user_id": self.member.id}
+        ids["invitation_id"] = self.invitation_id
         more, _ = COMPLETE[method, path]
         return client.request(method, fill(path, **(ids | instead)), **more(self))
 
     def state(self) -> list[object]:
         space = f"/spaces/{self.id}"
-        paths = (space, f"{space}/members", f"{space}/documents")
+        paths = (space, f"{space}/members", f"{space}/documents", f"{space}/invitations")
         return [self.owner.client.get(path).json() for path in paths]
 
 
@@ -189,6 +196,18 @@ COMPLETE: dict[tuple[str, str], tuple[Callable[[Group], dict[str, Any]], int]] =
         lambda _: {"json": {"useful": False, "share_question": True, "question": QUESTION}},
         204,
     ),
+    ("GET", "/spaces/{space_id}/invitations"): (lambda _: {}, 200),
+    ("POST", "/spaces/{space_id}/invitations"): (lambda _: {"json": {"max_uses": 2}}, 201),
+    ("DELETE", "/spaces/{space_id}/invitations/{invitation_id}"): (lambda _: {}, 204),
+}
+# What a member may not do, although the group is there for them.
+ONLY_THE_OWNER = {
+    ("DELETE", "/spaces/{space_id}"),
+    ("POST", "/spaces/{space_id}/members"),
+    ("PUT", "/spaces/{space_id}/owner"),
+    ("GET", "/spaces/{space_id}/invitations"),
+    ("POST", "/spaces/{space_id}/invitations"),
+    ("DELETE", "/spaces/{space_id}/invitations/{invitation_id}"),
 }
 
 
@@ -216,11 +235,14 @@ def group(app: FastAPI, new_person: NewPerson, in_session: InSession) -> Iterato
     in_session(lambda s: s.execute(long_ago.values(created_at=started)))
     in_session(lambda s: s.execute(update(User).filter_by(id=inactive.id).values(is_active=False)))
 
+    invitation = owner.client.post(f"/spaces/{space_id}/invitations", json={}).json()
+
     real = app.state.models, app.state.llm
     app.state.models, app.state.llm = FakeModels(), FakeLlm("Every third epoch.\nCITED: 1")
     yield Group(
         space_id,
         str(document_id),
+        invitation["id"],
         owner,
         member,
         newcomer,
@@ -257,6 +279,14 @@ def test_only_who_asks_makes_the_difference(
 
     worked = group.send(group.owner.client, method, path)
     assert worked.status_code == COMPLETE[method, path][1], worked.text
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(ONLY_THE_OWNER))
+def test_a_member_is_not_the_owner(group: Group, method: str, path: str) -> None:
+    before = group.state()
+    response = group.send(group.member.client, method, path)
+    assert (response.status_code, response.json()) == (403, {"detail": "OWNER_REQUIRED"})
+    assert group.state() == before
 
 
 @pytest.mark.parametrize(("method", "path"), sorted(OWN_DATA))
@@ -320,7 +350,7 @@ def test_reading_needs_no_origin(new_person: NewPerson) -> None:
 @pytest.mark.parametrize("method", ["GET", "POST", "PATCH"])
 @pytest.mark.parametrize(
     "path",
-    ["/docs", "/redoc", "/openapi.json", "/users/me", "/auth/register", "/auth/forgot-password"],
+    ["/docs", "/redoc", "/openapi.json", "/users/me", "/auth/forgot-password"],
 )
 def test_routes_that_must_not_exist(new_person: NewPerson, method: str, path: str) -> None:
     assert new_person(admin=True).client.request(method, path).status_code == 404

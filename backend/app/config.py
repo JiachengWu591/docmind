@@ -50,6 +50,8 @@ class Settings(DatabaseSettings):
     max_upload_mb: int = Field(default=100, ge=1)
     # Where the vectors of a question come from: retrieval/service.py.
     models_url: str = "http://models:8100"
+    # One account, all spaces together, from midnight to midnight in Beijing (app/allowance.py).
+    questions_per_day: int = Field(default=100, ge=1)
     # The large model that writes the answers. Without its key questions are refused.
     docmind_deepseek_api_key: SecretStr = SecretStr("")
     # /docs and /openapi.json. The page loads scripts from a CDN, so it stays off on the server.

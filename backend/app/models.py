@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -328,3 +328,68 @@ class Feedback(Base):
     reason: Mapped[FeedbackReason | None] = mapped_column(text_enum(FeedbackReason))
     # Only if the person allowed it.
     question: Mapped[str | None] = mapped_column(Text)
+
+
+class Invitation(Base):
+    """A link that lets somebody into a group (app/invitations.py)."""
+
+    __tablename__ = "invitations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    space_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"), index=True
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # SHA-256 of the secret in the link. The secret itself is not stored anywhere.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_uses: Mapped[int]
+    uses: Mapped[int] = mapped_column(server_default="0")
+    # Registrations with an address that has an account already.
+    failures: Mapped[int] = mapped_column(server_default="0")
+
+
+class Attempts(Base):
+    """Wrong guesses in a row, for an account, a device or a link (app/throttle.py)."""
+
+    __tablename__ = "attempts"
+
+    # A hash of what is guessed at, so no address of anybody is in here.
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(server_default="0")
+    blocked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class KnownDevice(Base):
+    """A browser that has logged in to this account before. Its attempts are counted apart, so
+    nobody can lock the account for it by guessing wrong somewhere else (app/auth.py)."""
+
+    __tablename__ = "known_devices"
+
+    # SHA-256 of a random number in a cookie. One browser may know several accounts.
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class QuestionDay(Base):
+    """How many questions an account asked on a day. A number, nothing else (app/allowance.py)."""
+
+    __tablename__ = "question_days"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # In Beijing.
+    day: Mapped[date] = mapped_column(primary_key=True)
+    questions: Mapped[int]

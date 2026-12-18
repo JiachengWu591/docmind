@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 
 import * as api from "@/lib/api";
-import { explain, isExpired } from "@/lib/errors";
+import { explain, isOver } from "@/lib/errors";
 import type { Feedback as Said, Reason } from "@/lib/types";
 
 const REASONS: [Reason, string][] = [
@@ -33,12 +33,12 @@ export function Feedback({
   space,
   answer,
   question,
-  onExpired,
+  onOver,
 }: {
   space: string;
   answer: string;
   question: string;
-  onExpired: () => void;
+  onOver: (error: unknown) => void;
 }) {
   const [useful, setUseful] = useState<boolean | null>(null);
   const [reason, setReason] = useState<Reason | null>(null);
@@ -56,7 +56,7 @@ export function Feedback({
       await api.giveFeedback(space, answer, said);
       setNote({ text: "记下了，谢谢。", bad: false });
     } catch (error) {
-      if (isExpired(error)) return onExpired();
+      if (isOver(error)) return onOver(error);
       // What is shown is what is stored. For the box this matters most.
       setUseful(before.useful);
       setReason(before.reason);

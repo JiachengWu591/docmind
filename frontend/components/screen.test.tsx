@@ -8,10 +8,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { Answer, Citation, Doc } from "@/lib/types";
+import type { Answer, Citation, Doc, Invitation } from "@/lib/types";
 
+import { Ask } from "./Ask";
 import { feedbackOf } from "./Feedback";
 import { Files, statusText } from "./Files";
+import { Invitations } from "./Invitations";
 import { Login } from "./Login";
 import { Plain } from "./Plain";
 import { FIRST, Sources } from "./Sources";
@@ -34,7 +36,7 @@ const NASTY = [
 
 /** The only elements the pages are made of. None of them can load anything. */
 const OURS = new Set(
-  ("article aside button details div fieldset form h1 h2 h3 input label legend li main ol option p " +
+  ("article aside br button details div fieldset form h1 h2 h3 input label legend li main ol option p " +
     "progress section select span strong summary textarea ul").split(" "),
 );
 
@@ -70,6 +72,7 @@ const answer = (change: Partial<Answer> = {}): Answer => ({
   which_document: false,
   whole_document: null,
   ai_description_cited: false,
+  questions_left: 99,
   ...change,
 });
 
@@ -98,7 +101,7 @@ function turn(asked: Partial<Asked>, documents: Doc[] = [doc()]) {
       onOpen={nothing}
       onAgain={nothing}
       onRetry={nothing}
-      onExpired={nothing}
+      onOver={nothing}
     />,
   );
 }
@@ -112,7 +115,7 @@ const files = (documents: Doc[] | null) =>
       onChange={nothing}
       onOpen={nothing}
       onSummarize={nothing}
-      onExpired={nothing}
+      onOver={nothing}
     />,
   );
 
@@ -243,6 +246,74 @@ describe("the files", () => {
 
   it("gives every button a name that tells the files apart", () => {
     expect(files([doc()])).toMatch(/删除<span class="hide">《茶叶\.pdf》/);
+  });
+});
+
+describe("the links into a group", () => {
+  const invitation = (change: Partial<Invitation> = {}): Invitation => ({
+    id: "i1",
+    created_at: "2026-12-18T04:00:00Z",
+    expires_at: "2026-12-25T04:00:00Z",
+    uses: 2,
+    max_uses: 5,
+    state: "open",
+    for_new_accounts: true,
+    ...change,
+  });
+  const links = (invitations: Invitation[], strangers = true, link = "") =>
+    renderToStaticMarkup(
+      <Invitations
+        invitations={invitations}
+        made={link ? { id: "i1", link } : null}
+        strangers={strangers}
+        onMake={async () => {}}
+        onRevoke={nothing}
+      />,
+    );
+
+  it("say how often they were used, until when they work, and what became of them", () => {
+    const open = links([invitation()]);
+    expect(open).toContain("用过 2 次，最多 5 次");
+    expect(open).toMatch(/12月2[456]日 \d\d:\d\d 过期/);
+    expect(open).toContain(">能用<");
+    expect(open).toContain(">作废<");
+    const said = (["open", "used_up", "expired", "stopped"] as const).map((state) =>
+      links([invitation({ state })]),
+    );
+    expect(new Set(said).size).toBe(4);
+    for (const ended of said.slice(1)) expect(ended).not.toContain(">作废<");
+  });
+
+  it("say who can use them, and that a new one is shown once", () => {
+    expect(links([])).toContain("没有账号的人可以用它注册");
+    expect(links([], false)).toContain("只能请已经有账号的人");
+    const made = links([invitation()], true, "https://docs.example.org/invite#token=abc");
+    expect(made).toContain('value="https://docs.example.org/invite#token=abc"');
+    expect(made).toContain("只显示这一次");
+    expect(links([invitation()])).not.toContain("只显示这一次");
+    check(made);
+  });
+});
+
+describe("the questions of a day", () => {
+  const ask = (left: number) =>
+    renderToStaticMarkup(
+      <Ask
+        space="s"
+        documents={[doc()]}
+        turns={[]}
+        open={null}
+        left={left}
+        onAsk={nothing}
+        onOpen={nothing}
+        onOver={nothing}
+      />,
+    );
+
+  it("are only counted aloud near the end", () => {
+    expect(ask(11)).not.toContain("今天");
+    expect(ask(10)).toContain("今天还能问 10 次");
+    expect(ask(0)).toContain("今天的提问次数用完了，北京时间 0 点重新算");
   });
 });
 

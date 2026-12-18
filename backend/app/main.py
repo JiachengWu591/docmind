@@ -8,7 +8,7 @@ from sqlalchemy import Pool
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from answer.llm import ChatService
-from app import auth, documents, feedback, questions, spaces
+from app import auth, documents, feedback, invitations, questions, spaces
 from app.config import Settings
 from app.origin import OriginCheck
 from app.providers import DEEPSEEK
@@ -63,4 +63,6 @@ def create_app(settings: Settings | None = None, poolclass: type[Pool] | None = 
     app.include_router(documents.router)
     app.include_router(questions.router)
     app.include_router(feedback.router)
+    app.include_router(invitations.in_space)
+    app.include_router(invitations.anywhere)
     return app

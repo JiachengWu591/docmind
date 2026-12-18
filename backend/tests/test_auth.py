@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from http.cookies import SimpleCookie
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -10,7 +11,7 @@ from pydantic import SecretStr
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import COOKIE_NAME, UserManager
+from app.auth import COOKIE_NAME, DEVICE_COOKIE, UserManager
 from app.config import Settings
 from app.models import User, UserSession
 from tests.conftest import PASSWORD, InSession, NewPerson, Person, new_client
@@ -48,18 +49,26 @@ def test_login_cookie(app: FastAPI, new_person: NewPerson) -> None:
     client = new_client(app)
     response = client.post("/auth/login", data={"username": person.email, "password": PASSWORD})
     assert response.status_code == 204
-    cookie = SimpleCookie(response.headers["set-cookie"])[COOKIE_NAME]
+    cookies: dict[str, Any] = {}
+    for line in response.headers.get_list("set-cookie"):
+        cookies |= SimpleCookie(line)
+    cookie = cookies[COOKIE_NAME]
     assert cookie["httponly"] is True
     assert cookie["secure"] is True
     assert cookie["samesite"] == "lax"
     assert cookie["path"] == "/"
     assert cookie["domain"] == ""
     assert int(cookie["max-age"]) == timedelta(days=14).total_seconds()
+    # The other one opens nothing, see test_throttle.py, but a script has no business with it.
+    device = cookies[DEVICE_COOKIE]
+    assert (device["httponly"], device["secure"], device["samesite"]) == (True, True, "lax")
     assert client.get("/me").json() == {
         "id": str(person.id),
         "email": person.email,
         "is_admin": False,
         "max_upload_mb": 1,
+        "questions_per_day": 100,
+        "questions_left": 100,
     }
 
 

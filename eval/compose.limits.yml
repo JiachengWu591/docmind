@@ -2,6 +2,9 @@
 # (eval/METRICS.md sections 6 and 12). Used by eval/tools/ask_in_docker.py.
 services:
   db: {cpuset: "0-3"}
-  backend: {cpuset: "0-3"}
+  backend:
+    cpuset: "0-3"
+    # A measurement asks more in an hour than a person in a day.
+    environment: {QUESTIONS_PER_DAY: "100000"}
   models: {cpuset: "0-3"}
   worker: {cpuset: "0-3"}

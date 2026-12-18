@@ -151,6 +151,12 @@ textarea {
   background: var(--paper);
 }
 
+/* The arrow is painted over the end of a long name otherwise. */
+select {
+  padding-right: 28px;
+  text-overflow: ellipsis;
+}
+
 /* --- Small pieces --- */
 
 .soft {
@@ -170,6 +176,19 @@ textarea {
 }
 .row.end {
   justify-content: flex-end;
+}
+.row.between {
+  justify-content: space-between;
+}
+.row.one-line {
+  flex-wrap: nowrap;
+}
+.row.one-line button {
+  flex: none;
+}
+.row > select {
+  flex: 1;
+  width: auto;
 }
 /* For those who listen to the page instead of looking at it. */
 .hide {
@@ -273,6 +292,18 @@ span.bad {
 .card label {
   font-weight: 600;
 }
+.door > .below {
+  margin: 16px 0 0;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 16px 0;
+}
+.door h1 + .card {
+  margin-top: 16px;
+}
 
 /* --- The three columns --- */
 
@@ -297,7 +328,7 @@ span.bad {
   width: auto;
   max-width: 16rem;
   min-height: 36px;
-  padding: 4px 8px;
+  padding-block: 4px;
 }
 .who {
   margin-left: auto;
@@ -552,8 +583,10 @@ legend {
 .viewer-head button {
   flex: none;
 }
-.viewer-head h2:focus-visible {
-  outline-offset: 4px;
+/* The page puts the keyboard here when a document opens. Nobody gets here by Tab, so there is
+   nothing to show. */
+.viewer-head h2:focus {
+  outline: none;
 }
 .tools {
   padding: 0 16px 8px;
@@ -620,6 +653,31 @@ dialog::backdrop {
 dialog > * + * {
   margin-top: 12px;
 }
+/* A dialog to work in, not only to answer. */
+.panel {
+  width: min(36rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+}
+.part {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.part > button {
+  justify-self: start;
+}
+.part .list li:first-child {
+  border-top: 0;
+}
+.part .list .row {
+  gap: 4px 8px;
+  margin: 0;
+}
+.made {
+  display: grid;
+  gap: 8px;
+}
 
 /* --- Not enough room for three columns: the original covers the rest --- */
 
@@ -651,8 +709,21 @@ dialog > * + * {
     gap: 8px;
     padding: 6px 12px;
   }
+  /* Which space this is matters more here than what the program is called. */
+  .frame > header h1 {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .frame > header > label {
+    flex: 3 1 0;
+    min-width: 0;
+  }
+  .frame > header select {
+    width: 100%;
+    padding-inline: 8px 14px;
+  }
   .who {
-    flex: 1;
+    flex: 1 1 0;
     overflow: hidden;
     text-align: right;
   }

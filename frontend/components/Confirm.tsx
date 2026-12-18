@@ -1,39 +1,37 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-/** A question that has to be answered first. The browser keeps the focus in it and closes it on Esc. */
+import { Dialog } from "./Dialog";
+
+/** A question that has to be answered first. */
 export function Confirm({
   title,
   children,
   action,
+  no,
   onYes,
   onNo,
 }: {
   title: string;
   children: ReactNode;
   action: string;
+  no: string;
   onYes: () => void;
   onNo: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const shown = dialog.current;
-    shown?.showModal();
-    return () => shown?.close();
-  }, []);
   return (
-    <dialog ref={dialog} aria-label={title} onCancel={onNo}>
+    <Dialog title={title} onClose={onNo}>
       <h2>{title}</h2>
       {children}
       <div className="row end">
         <button type="button" onClick={onNo} autoFocus>
-          不删
+          {no}
         </button>
         <button type="button" className="danger" onClick={onYes}>
           {action}
         </button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

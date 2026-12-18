@@ -3,7 +3,7 @@
 import { useRef, useState, type DragEvent } from "react";
 
 import * as api from "@/lib/api";
-import { explain, explainFailure, isExpired } from "@/lib/errors";
+import { explain, explainFailure, isOver } from "@/lib/errors";
 import { useNow } from "@/lib/hooks";
 import { duration, size } from "@/lib/text";
 import { isBusy, type Doc } from "@/lib/types";
@@ -36,7 +36,7 @@ export function Files({
   onChange,
   onOpen,
   onSummarize,
-  onExpired,
+  onOver,
 }: {
   space: string;
   documents: Doc[] | null;
@@ -44,7 +44,7 @@ export function Files({
   onChange: () => void;
   onOpen: (doc: Doc) => void;
   onSummarize: (doc: Doc) => void;
-  onExpired: () => void;
+  onOver: (error: unknown) => void;
 }) {
   const [sending, setSending] = useState<Sending[]>([]);
   const [over, setOver] = useState(false);
@@ -82,7 +82,7 @@ export function Files({
         onChange();
       } catch (error) {
         if (stop.signal.aborted) drop(item.id);
-        else if (isExpired(error)) return onExpired();
+        else if (isOver(error)) return onOver(error);
         else patch(item.id, { problem: explain(error, "没有传上去") });
       }
     }
@@ -94,7 +94,7 @@ export function Files({
     try {
       await api.deleteDocument(space, doc.id);
     } catch (error) {
-      if (isExpired(error)) return onExpired();
+      if (isOver(error)) return onOver(error);
       setProblem(explain(error, "没有删掉"));
     }
     onChange();
@@ -221,6 +221,7 @@ export function Files({
         <Confirm
           title="删除这份文件？"
           action="删除"
+          no="不删"
           onYes={() => void remove(deleting)}
           onNo={() => setDeleting(null)}
         >

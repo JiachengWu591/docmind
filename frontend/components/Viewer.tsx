@@ -4,7 +4,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import * as api from "@/lib/api";
-import { ApiError, explain, isExpired } from "@/lib/errors";
+import { ApiError, explain, isOver } from "@/lib/errors";
 import { inPage, pagesOf, type Region } from "@/lib/geometry";
 import { gently } from "@/lib/hooks";
 import { openPdf } from "@/lib/pdf";
@@ -24,12 +24,12 @@ export function Viewer({
   space,
   shown,
   onClose,
-  onExpired,
+  onOver,
 }: {
   space: string;
   shown: Shown;
   onClose: () => void;
-  onExpired: () => void;
+  onOver: (error: unknown) => void;
 }) {
   const [details, setDetails] = useState<DocDetails | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -58,7 +58,7 @@ export function Viewer({
           error instanceof ApiError
             ? error
             : new ApiError(Number(status) || 0, status === 409 ? "PDF_NOT_READY" : "");
-        if (isExpired(known)) onExpired();
+        if (isOver(known)) onOver(known);
         else setProblem(explain(known, "原文没有打开"));
       }
     }
@@ -68,7 +68,7 @@ export function Viewer({
       stop.abort();
       void task?.destroy();
     };
-  }, [space, shown.id, onExpired]);
+  }, [space, shown.id, onOver]);
 
   useEffect(() => {
     const element = pages.current;

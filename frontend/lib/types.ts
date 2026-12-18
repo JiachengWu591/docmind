@@ -1,13 +1,37 @@
 /** What the backend sends (backend/app/). */
 import type { Region } from "./geometry";
 
-export type Me = { id: string; email: string; is_admin: boolean; max_upload_mb: number };
+export type Me = {
+  id: string;
+  email: string;
+  is_admin: boolean;
+  max_upload_mb: number;
+  questions_per_day: number;
+  questions_left: number;
+};
 
 export type Space = {
   id: string;
   name: string;
   kind: "personal" | "group";
   role: "owner" | "member";
+};
+
+export type Member = {
+  user_id: string;
+  email: string;
+  role: "owner" | "member";
+  joined_at: string;
+};
+
+export type Invitation = {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  uses: number;
+  max_uses: number;
+  state: "open" | "used_up" | "expired" | "stopped";
+  for_new_accounts: boolean;
 };
 
 export type DocumentStatus = "queued" | "processing" | "done" | "failed";
@@ -62,6 +86,7 @@ export type Answer = {
     passages: number;
   } | null;
   ai_description_cited: boolean;
+  questions_left: number;
 };
 
 export type Reason = "wrong" | "incomplete" | "bad_source" | "missed" | "other";

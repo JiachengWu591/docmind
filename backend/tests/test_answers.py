@@ -92,6 +92,7 @@ def test_an_answer_names_its_sources(
             }
         ],
         "ai_description_cited": False,
+        "questions_left": 99,
     }
     [asked] = desk.llm.asked
     assert asked.startswith(

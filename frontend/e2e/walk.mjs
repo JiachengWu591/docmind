@@ -10,47 +10,16 @@
 //
 // STEPS=badFile,deleting runs only these, with the account and the files of an earlier walk:
 // set EMAIL and PASSWORD for both.
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  truncateSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
+import { check, checks, cli, compose, picturesIn, REPO, SITE, sql, strangeIn } from "./app.mjs";
 import { Browser } from "./browser.mjs";
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const SITE = process.env.SITE ?? "http://localhost:3000";
-const PROJECT = process.env.PROJECT;
-if (!PROJECT) throw new Error("set PROJECT to a docker compose project that is only for this");
-const shots = resolve(process.argv[2] ?? join(REPO, "data/reports/p5/web/shots"));
-mkdirSync(shots, { recursive: true });
-
-function compose(args, input) {
-  const done = spawnSync("docker", ["compose", "-p", PROJECT, ...args], {
-    cwd: REPO,
-    input,
-    encoding: "utf8",
-  });
-  if (done.status !== 0) throw new Error(`docker compose ${args[0]}: ${done.stderr}`);
-  return done.stdout;
-}
-const sql = (text) => compose(["exec", "-T", "db", "psql", "-U", "docmind", "-tAc", text]).trim();
-
-let checks = 0;
-function check(good, what) {
-  checks += 1;
-  if (!good) throw new Error(`not so: ${what}`);
-  console.log(`  ok  ${what}`);
-}
+const shots = picturesIn("shots");
 
 /** A PDF of one page with these lines, as somebody might make it who means no good. */
 function pdfWith(lines) {
@@ -92,8 +61,7 @@ writeFileSync(join(files, "说明.docx"), "not a document");
 writeFileSync(join(files, "太大.pdf"), "");
 truncateSync(join(files, "太大.pdf"), 101 * 1024 * 1024);
 
-const cli = (...args) => compose(["exec", "-T", "backend", "python", "-m", "app.cli", ...args], password);
-if (!only) cli("create-user", "--email", email, "--password-stdin");
+if (!only) cli(["create-user", "--email", email, "--password-stdin"], password);
 
 const b = await Browser.start();
 let set = "desktop";
@@ -322,13 +290,13 @@ const steps = {
     check(true, "the backend is not there");
     await picture("backend-down");
     compose(["up", "-d", "--no-recreate", "--wait", "backend", "models"]);
-    compose(["exec", "-T", "backend", "python", "-m", "app.cli", "logout", "--email", email]);
+    cli(["logout", "--email", email]);
     await b.run(`[...${LAST}.querySelectorAll('button')].find((e) => e.textContent === '再问一次').click()`);
     await b.sees("登录过期了");
     check(!(await b.run("document.body.innerText")).includes("青藤"), "the login expired, and nothing is left on the page");
     await picture("expired");
 
-    const [link] = cli("reset-link", "--email", email).split("\n");
+    const [link] = cli(["reset-link", "--email", email]).split("\n");
     password = randomBytes(18).toString("base64url");
     await b.open("about:blank");
     await b.open(link);
@@ -370,9 +338,13 @@ const steps = {
     await answered();
     await sleep(700);
     check(await fits(), "nothing is wider than the screen");
+    await b.run(`${LAST}.scrollIntoView({block:'start'})`);
     await picture("answer");
-    await b.run(`${LAST}.scrollIntoView({block:'end'})`);
-    await picture("sources");
+    // Only if it did not fit on the screen: otherwise it would be the same picture again.
+    if (await b.run(`${LAST}.offsetHeight > document.querySelector('.turns').clientHeight`)) {
+      await b.run(`${LAST}.scrollIntoView({block:'end'})`);
+      await picture("sources");
+    }
     await openSource();
     check(await seesHighlight(), "the cited place is highlighted and in view");
     check(await b.run("document.querySelector('.viewer').getBoundingClientRect().width === innerWidth"), "the original covers the screen");
@@ -388,12 +360,9 @@ const steps = {
     await picture("login");
   },
   async nothingElse() {
-    const outside = b.requests.filter((url) => !url.startsWith(`${SITE}/`) && !/^(blob:|data:|about:)/.test(url));
-    const sent = outside.filter((url) => !url.startsWith("https://example.com/"));
-    check(sent.length === 0, `nothing was asked of any other address (${b.requests.length} requests)`);
-    const expected = /status of (4\d\d|50[23])|example\.com|Content Security Policy|ERR_/;
-    const strange = b.complaints.filter((text) => !expected.test(text));
-    check(strange.length === 0, `no other complaint of the browser ${strange.join("; ").slice(0, 300)}`);
+    const { asked, complaints } = strangeIn(b);
+    check(asked.length === 0, `nothing was asked of any other address (${b.requests.length} requests)`);
+    check(complaints.length === 0, `no other complaint of the browser ${complaints.join("; ").slice(0, 300)}`);
   },
 };
 
