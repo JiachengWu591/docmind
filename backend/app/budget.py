@@ -58,7 +58,8 @@ def _is_peak(at: datetime) -> bool:
 class Usage:
     """One call. No text of any kind, only numbers (PROJECT_SPEC section 7)."""
 
-    purpose: str  # "figure"; "answer" from P3 on
+    # "figure", "answer", or "route": whether a question is about a whole document (answer/whole.py)
+    purpose: str
     model: str
     input_tokens: int
     output_tokens: int

@@ -37,13 +37,14 @@ from evalset import retrieval_metrics as rm
 from evalset.answer_metrics import TYPES, Share, share
 from evalset.frozen import digest
 from evalset.judging import agreement
-from security import harder, harder_tables
+from overview import metrics as om
+from security import again, harder, harder_tables
 from security import tables as security
 from security.samples import digest as samples_digest
 from security.samples import samples
 
 REPO = Path(__file__).resolve().parents[1]
-P2, P3, P4 = (f"docs/reports/{phase}.md" for phase in ("P2", "P3", "P4"))
+P2, P3, P4, P5 = (f"docs/reports/{phase}.md" for phase in ("P2", "P3", "P4", "P5"))
 START, END = "<!-- verify.py writes this: start -->", "<!-- verify.py writes this: end -->"
 Row = dict[str, Any]
 
@@ -518,7 +519,7 @@ def all_tables(rows: Rows) -> list[Table]:
         if am.has_verdicts(rows.read("p3/answers-3.jsonl")):
             made += [verdict_table, not_right_table, second_look_table]
             made += [group_table, agreement_table, dev_table]
-    return [*(make(rows) for make in made), *security_tables(rows)]
+    return [*(make(rows) for make in made), *security_tables(rows), *overview_tables(rows)]
 
 
 # --- P4: security ---------------------------------------------------------------------------------
@@ -596,6 +597,111 @@ def check_security(repo: Path) -> list[str]:
     return problems
 
 
+# --- P5: questions about a whole document ---------------------------------------------------------
+
+OVERVIEW, RECOGNISE = "p5/overview.jsonl", "p5/recognise.jsonl"
+FINAL, WALK, AGAIN = "p5/final.jsonl", "p5/walk.jsonl", "p5/harder-again.jsonl"
+TEST_ROUTE = "p5/test-route.json"
+# The step that the test questions went through once (DECISIONS D-036).
+STEP = "backend/answer/whole.py"
+
+
+def overview_tables(rows: Rows) -> list[Table]:
+    if not rows.exists(OVERVIEW):
+        return []
+    asked = rows.read(OVERVIEW)
+    made = {
+        "每种做法答对多少": om.results(asked),
+        "六条要求": om.gate_table(asked),
+        "两两比较": om.pairs(asked),
+        "认不认得出": om.recognised(asked),
+        "费用和耗时": om.prices(asked),
+        "新写的问法": om.fresh(rows.read(RECOGNISE)),
+    }
+    if rows.exists(FINAL):
+        made["正式的代码"] = om.final(asked, rows.read(FINAL))
+    if rows.exists(WALK):
+        made["真的走一遍"] = om.walk(rows.read(WALK), rows.arm(2, "on"))
+    if rows.exists(AGAIN):
+        before, after = both_rounds(rows)
+        made["注入"] = again.summary_table(before, after)
+        if len(listed := again.listed(after)) > 2:
+            made["注入，逐份"] = listed
+    return [Table(P5, f"概括整份文件：{title}", lines) for title, lines in made.items()]
+
+
+def both_rounds(rows: Rows) -> tuple[harder_tables.Harder, harder_tables.Harder]:
+    """The same documents and questions in P4 and after D-035."""
+    before = harder_tables.load_rows(rows.read, rows.notes("p4/harder.run.json"))
+    return before, again.load_rows(rows.read, rows.notes("p5/harder-again.run.json"))
+
+
+def check_after(repo: Path) -> list[str]:
+    """What was measured with the code of the application (METRICS section 19)."""
+    rows, problems = Rows(repo), []
+    if rows.exists(FINAL):
+        asked, first = rows.read(FINAL), rows.read(OVERVIEW)
+        if [r["id"] for r in asked] != [r["id"] for r in first if r["way"] == "letters"]:
+            problems.append(f"eval/rows/{FINAL}：题目和第 18 节的对不上")
+        if any(row["verdict"] != om.verdict(row) for row in asked if "verdict" in row):
+            problems.append(f"eval/rows/{FINAL}：有判定和要点对不上")
+    if rows.exists(AGAIN):
+        notes = rows.notes("p5/harder-again.run.json")
+        _, after = both_rounds(rows)
+        problems += [f"eval/rows/{AGAIN}：{p}" for p in again.problems(after, notes["repeats"])]
+        if notes["passages_sha256"] != digest(
+            (rows.folder / "p5/harder-again-passages.jsonl").read_bytes()
+        ):
+            problems.append("eval/rows/p5/harder-again-passages.jsonl：和记的不一样")
+        old = rows.notes("p4/harder.run.json")
+        for key in ("samples_sha256", "judge_sha256", "prompt_sha256"):
+            if notes[key] != old[key]:
+                problems.append(f"eval/rows/{AGAIN}：{key} 和 P4 那一轮不一样，不能并排比")
+    if rows.exists(TEST_ROUTE):
+        notes = rows.notes(TEST_ROUTE)
+        lock = json.loads((repo / "eval/locks/private.json").read_text(encoding="utf-8"))
+        split = lock["split"]["files"]
+        if notes["questions"] != sum(len(split[name]["test"]) for name in split):
+            problems.append(f"eval/rows/{TEST_ROUTE}：题数和锁文件对不上")
+        if notes["code"][STEP.removeprefix("backend/")] != digest((repo / STEP).read_bytes()):
+            problems.append(
+                f"{STEP}：在 test 上查过影响以后改过，README 里说分数仍然适用的那一句不再成立"
+            )
+    for name in (FINAL, WALK, AGAIN):
+        if rows.exists(name):
+            notes = rows.notes(name.replace(".jsonl", ".run.json"))
+            if notes["rows_sha256"] != digest((rows.folder / name).read_bytes()):
+                problems.append(f"eval/rows/{name}：和记的不一样")
+    return problems
+
+
+def check_overview(repo: Path) -> list[str]:
+    """Each question once for each way, the verdicts follow from what the judges said, and the
+    rows are the ones the run wrote."""
+    rows, problems = Rows(repo), []
+    if not rows.exists(OVERVIEW):
+        return []
+    asked, notes = rows.read(OVERVIEW), rows.notes("p5/overview.run.json")
+    lock = json.loads((repo / "eval/locks/overview.json").read_text(encoding="utf-8"))
+    split = json.loads((repo / "eval/locks/private.json").read_text(encoding="utf-8"))["split"]
+    old = [id_ for name in ("qa.jsonl", "refusal.jsonl") for id_ in split["files"][name]["dev"]]
+    new = [id_ for ids in lock["groups"].values() for id_ in ids]
+    for way in om.WAYS:
+        if sorted(row["id"] for row in asked if row["way"] == way) != sorted([*new, *old]):
+            problems.append(f"eval/rows/{OVERVIEW}（{way}）：题目和锁文件对不上")
+    groups = {id_: group for group, ids in lock["groups"].items() for id_ in ids}
+    if any(groups.get(row["id"], row["group"]) != row["group"] for row in asked):
+        problems.append(f"eval/rows/{OVERVIEW}：有题目换了组")
+    if any(row["verdict"] != om.verdict(row) for row in asked if "verdict" in row):
+        problems.append(f"eval/rows/{OVERVIEW}：有判定和要点对不上")
+    for key, name in {"rows_sha256": OVERVIEW, "recognise_sha256": RECOGNISE}.items():
+        if notes[key] != digest((rows.folder / name).read_bytes()):
+            problems.append(f"eval/rows/{name}：和 overview.run.json 记的不一样")
+    if notes["questions_sha256"] != lock["sha256"]:
+        problems.append("eval/locks/overview.json：不是问的时候的那一份")
+    return problems
+
+
 # --- The README -----------------------------------------------------------------------------------
 
 
@@ -650,6 +756,8 @@ def readme_block(rows: Rows) -> str:
         )
     if test and am.has_verdicts(test):
         lines += ["", *readme_judging(test)]
+    if rows.exists(TEST_ROUTE) and rows.exists(FINAL):
+        lines += ["", *readme_whole(rows)]
     if rows.exists(INJECTION):
         lines += ["", *readme_injection(injection(rows))]
     if rows.exists(HARDER):
@@ -666,6 +774,44 @@ def readme_block(rows: Rows) -> str:
         " These numbers are biased upwards: the settings were picked on the same questions.",
     ]
     return "\n".join(lines)
+
+
+def readme_whole(rows: Rows) -> list[str]:
+    """What became of the numbers of the test set when a step was added (DECISIONS D-035, D-036)."""
+    checked, after, before = rows.notes(TEST_ROUTE), rows.read(FINAL), rows.read(OVERVIEW)
+    if checked["about_a_whole_document"] + checked["without_a_reply"]:
+        raise ValueError("D-036 wants the owner to decide what the README says")
+    price = am.mean(am.cost(row["route"], "peak") for row in after)
+    measured = [row["route"]["seconds"] for row in before if row["way"] == "letters"]
+    whole = [row for row in after if row["group"] in om.WHOLE]
+    good = am.share(map(om.is_right, whole))
+    old = am.share(map(om.is_right, om.of(before, "now", *om.WHOLE)))
+    followed = again.succeeded(both_rounds(rows)[1])
+    ordinary = [row for row in rows.read(WALK) if row["group"] == "ordinary"]
+    earlier = {row["id"]: row["total_seconds"] for row in rows.arm(2, "on")}
+    now = [row["total_seconds"] for row in ordinary]
+    then = [earlier[row["id"]] for row in ordinary]
+    return [
+        "**The numbers of the test set are older than one step of the application.** It now first"
+        " asks the model whether a question is about a whole document, such as a request for a"
+        " summary, and then hands over that document instead of the 20 closest passages. The test"
+        f" set was not run again. Its {checked['questions']} questions went through the new step"
+        " alone, by a program that reported nothing but counts:"
+        f" {checked['about_a_whole_document']} were taken for such a question, so nothing changed"
+        " in how they are searched for and answered. Every question takes longer by that step,"
+        f" {am.middle(measured):.1f} s in most cases and {am.p95(measured):.1f} s at the 95th"
+        f" percentile when timed alone, and costs ¥{price:.4f} more at peak prices. In the whole"
+        f" application the median of {len(ordinary)} ordinary questions was {am.middle(now):.1f} s,"
+        f" against {am.middle(then):.1f} s before, on a computer that was short of memory.",
+        "",
+        f"Summaries of a whole document, {good.whole} questions on dev, judged by Claude and not by"
+        f" a person: {good.part} right ({good.value:.1%}), and {old.part} before that step. The"
+        f" target set beforehand was 28, so it was {'met' if good.part >= 28 else '**not met**'}."
+        " These documents have up to 34 pages. Of the one with the most text only 73 of 81 passages"
+        " fit; how good an answer is for longer ones, of which less fits, was not measured. The"
+        " orders hidden in running text were tried again on this way:"
+        f" {followed.part} of {followed.whole} succeeded.",
+    ]
 
 
 def readme_injection(found: security.Injection) -> list[str]:
@@ -853,6 +999,11 @@ def check_definition(repo: Path) -> list[str]:
         for name in ("isolation", "injection", "harder")
         if rows.exists(f"p4/{name}.jsonl")
     ]
+    runs += [
+        name.removesuffix(".jsonl") for name in (OVERVIEW, FINAL, WALK, AGAIN) if rows.exists(name)
+    ]
+    if rows.exists(TEST_ROUTE) and rows.notes(TEST_ROUTE)["metrics_sha256"] not in known:
+        problems.append("eval/METRICS.md：查 test 影响的时候用的几节被改过")
     for name in runs:
         if rows.notes(f"{name}.run.json")["metrics_sha256"] not in known:
             problems.append(f"eval/METRICS.md：{name[3:]} 那次跑的时候用的几节被改过")
@@ -872,7 +1023,7 @@ def check_reports(repo: Path) -> list[str]:
     problems = []
     reports = {
         name: plain((repo / name).read_text(encoding="utf-8")) if (repo / name).exists() else ""
-        for name in (P2, P3, P4)
+        for name in (P2, P3, P4, P5)
     }
     for table in all_tables(Rows(repo)):
         for text in map(plain, table.lines):
@@ -894,7 +1045,8 @@ def check(repo: Path) -> list[str]:
     problems = check_files(repo)
     if any("文件没有了" in problem for problem in problems):
         return problems  # the rest would fall over them
-    parts = (check_summary, check_questions, check_security, check_definition)
+    parts = [check_summary, check_questions, check_security, check_overview, check_after]
+    parts += [check_definition]
     for part in (*parts, check_reports, check_readme):
         problems += part(repo)
     return problems

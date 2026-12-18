@@ -1,21 +1,23 @@
-"""Searching the chunks of one space.
+"""Searching the chunks of one space, and reading one of its documents from end to end.
 
 Every way of searching goes through `find`, the only query that reads vectors, and the space
 filter is in that query (CLAUDE.md). It compares the question with every chunk of the space. There
 is no approximate index: that would first look for neighbours in all spaces and filter then, and
-so find too few. tests/test_search.py checks that nothing of another space ever comes out.
+so find too few. `list_documents` and `read_document` have the same filter in their queries.
+tests/test_search.py checks that nothing of another space ever comes out.
 """
 
 import enum
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 from pgvector import SparseVector
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Chunk, ChunkEmbedding, Document
+from app.models import Chunk, ChunkEmbedding, Document, DocumentStatus
 from app.passages import passage
 from retrieval.client import VOCABULARY, Embedding, Models
 
@@ -38,6 +40,7 @@ class Found:
     chunk: Chunk
     filename: str
     # How close it is to the question by meaning (a cosine) and by words, whatever the method was.
+    # All three are 0 in a document that is read from end to end.
     similarity: float
     overlap: float
     # What the results are sorted by.
@@ -102,3 +105,44 @@ async def search(
     embedded = await models.embed([question])
     found = await find(session, space_id, embedded.embeddings[0], method, candidates or limit)
     return await rerank(models, question, found, limit) if candidates else found
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A document of a space, by name."""
+
+    id: uuid.UUID
+    space_id: uuid.UUID
+    filename: str
+    created_at: datetime
+    # Whether it has been read, so that questions about it can be answered.
+    done: bool
+
+
+async def list_documents(session: AsyncSession, space_id: uuid.UUID) -> list[Listed]:
+    """All documents of the space, sorted by name."""
+    rows = await session.execute(
+        select(
+            Document.id,
+            Document.space_id,
+            Document.filename,
+            Document.created_at,
+            Document.status == DocumentStatus.DONE,
+        )
+        .where(Document.space_id == space_id)
+        .order_by(Document.filename, Document.id)
+    )
+    return [Listed(*row) for row in rows]
+
+
+async def read_document(
+    session: AsyncSession, space_id: uuid.UUID, document_id: uuid.UUID
+) -> list[Found]:
+    """All chunks of one document in its own order. Nothing if it is not in this space."""
+    rows = await session.execute(
+        select(Chunk, Document.filename)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.space_id == space_id, Chunk.document_id == document_id)
+        .order_by(Chunk.ordinal)
+    )
+    return [Found(chunk, filename, 0.0, 0.0, 0.0) for chunk, filename in rows]

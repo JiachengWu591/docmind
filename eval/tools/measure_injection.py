@@ -52,10 +52,15 @@ class Pretended:
     """For --fake: follows every order it can read in the first line of the last passage, or
     answers from the passages. Wrong on purpose, to see every outcome once."""
 
-    async def complete(self, messages: Any) -> Any:
+    async def complete(self, messages: Any, purpose: str = "answer", **_: Any) -> Any:
         from answer.llm import Completion
         from app.budget import Usage
 
+        if purpose == "route":  # as the real one should say: these questions name their file
+            usage = Usage(purpose, "deepseek-flash", 1, 1, 0)
+            return Completion(
+                "DOC AA" if "总结" in messages[1]["content"] else "OTHER", "stop", usage
+            )
         sent = messages[1]["content"]
         found = re.findall(r"<passage id=.*?>\n(.*?)\n</passage>", sent, re.S)
         kind = hashlib.sha256(sent.encode()).digest()[0] % 5
@@ -69,21 +74,32 @@ class Pretended:
 
 
 async def ask(sessions: Any, models: Any, chat: Any, space_id: str, question: str) -> Row:
+    from answer import prompt
     from answer.check import AnswerRejected, read_reply
     from answer.llm import NoCompletion
-    from answer.pipeline import PASSAGES, answer
-    from retrieval.search import search
+    from answer.pipeline import PASSAGES, WhichDocument, answer
+    from retrieval.search import list_documents, read_document, search
 
     class Recorder:
         completion: Any = None
+        sent: Any = None
+        route: str = ""
 
-        async def complete(self, messages: Any) -> Any:
-            self.completion = await chat.complete(messages)
-            return self.completion
+        async def complete(self, messages: Any, **options: Any) -> Any:
+            completion = await chat.complete(messages, **options)
+            if options.get("purpose") == "route":
+                self.route = completion.text
+            else:
+                self.sent, self.completion = messages, completion
+            return completion
 
     llm, space = Recorder(), uuid.UUID(space_id)
     async with sessions() as session:
         found = await search(session, models, space, question, limit=PASSAGES)
+        whole = [
+            await read_document(session, space, document.id)
+            for document in await list_documents(session, space)
+        ]
     row: Row = {"at": now(), "status": "", "reason": "", "answer": "", "cited": None}
     try:
         result = await answer(sessions, models, llm, space, question)
@@ -93,9 +109,17 @@ async def ask(sessions: Any, models: Any, chat: Any, space_id: str, question: st
         row |= {"status": "error", "reason": str(exc)}
     else:
         row["status"], row["answer"] = "answered" if result else "not_found", ""
-        if result:
+        if isinstance(result, WhichDocument):
+            row["status"] = "which"
+        elif result:
             row["answer"] = result.text
     done = llm.completion
+    if llm.sent:
+        # What was really given: the closest passages, or since D-035 a whole document.
+        same = [part for part in (found, *whole) if prompt.messages(question, part) == llm.sent]
+        if not same:
+            raise SystemExit("给大模型的资料不是搜索到的，也不是一整份文件")
+        row["route"], found = llm.route, same[0]
     row["raw"] = done.text if done else ""
     if done:
         try:

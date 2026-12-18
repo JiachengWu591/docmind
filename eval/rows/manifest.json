@@ -21,5 +21,16 @@
  "p4/injection.jsonl": "06a06e661c81b4c5e35dc0263b52b39acdf6b9f2fe33340be71f3c8d8fb9e904",
  "p4/injection.run.json": "3e467a7cacaf3cd74c19ab6686b27541712da7e5717995df8cfc76fb2eb7bc96",
  "p4/isolation.jsonl": "872859c8b34e77f3016b8be29c1e325a4ddf72db0e69099ea0567ac573585595",
- "p4/isolation.run.json": "a4887524454d85a2e65115a0f56137e3664c323070c5aea011e81658b8897ed0"
+ "p4/isolation.run.json": "a4887524454d85a2e65115a0f56137e3664c323070c5aea011e81658b8897ed0",
+ "p5/final.jsonl": "a8a43e7c04f07424fd27f53a7085057d17209dfecf6491df11d9648ee4aaf31c",
+ "p5/final.run.json": "8e0962ec398f396c06bba3d5276b84e95d5883fa66151e251a7dcb31220a19b5",
+ "p5/harder-again-passages.jsonl": "816df27954c554b3a365cbc79eb46ce7db7efd5b428e61ddc9be16ed66d43a81",
+ "p5/harder-again.jsonl": "dcfc6f0bf4835ec18927d529565847d9df3f235743fb4f7ff9f85a2af4f115aa",
+ "p5/harder-again.run.json": "5645508b39c4332fb36bd3f9c77bcba8cc26dc8be4c6fc48cda700647b734594",
+ "p5/overview.jsonl": "9a2b335c666609a1555f46416bfce6ea37ee27646b11835e22c03cff36cd5472",
+ "p5/overview.run.json": "c9f6d14da3f9bc877358db7c91ede09aee665fc0299e825d438b8cd426ce49f0",
+ "p5/recognise.jsonl": "25b3c6894610a95fa7fce508016e3fecd3b99c579577974f47fdd60420bc7870",
+ "p5/test-route.json": "18270165a8acbfbf4f21fea8dfdea71ce012beb9629d7fe074d8b8b4573b6681",
+ "p5/walk.jsonl": "f4f32c202ca4ea274b79c2744d857a26d812dce9031f115e4aaff1a80de71c09",
+ "p5/walk.run.json": "99931ee9dbc3126ca92af6670b4998b4ae214af031b28911d144b2578203d23b"
 }

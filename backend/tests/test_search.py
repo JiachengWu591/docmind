@@ -1,7 +1,8 @@
 """Searching, and above all: nothing of another space ever comes out (CLAUDE.md).
 
 These tests run after every change to the search. To see that they work, take the space filter out
-of `find`: every test about two spaces has to fail.
+of `find`, `list_documents` or `read_document`: every test about two spaces has to fail for the
+ways that use it.
 """
 
 import asyncio
@@ -17,7 +18,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Chunk, ChunkEmbedding, Document
 from app.passages import AI_LABEL
 from retrieval.client import DENSE_SIZE, VOCABULARY, Embedding
-from retrieval.search import WORDS_WEIGHT, Found, Method, find, rerank, search
+from retrieval.search import (
+    WORDS_WEIGHT,
+    Found,
+    Listed,
+    Method,
+    find,
+    list_documents,
+    read_document,
+    rerank,
+    search,
+)
 from tests.conftest import InSession, NewPerson
 from tests.fake_models import FakeModels, fake_embedding
 
@@ -25,7 +36,13 @@ REGIONS = [{"page": 1, "x0": 0, "y0": 0, "x1": 1, "y1": 1}]
 
 
 def add_document(
-    in_session: InSession, space_id: str, texts: Sequence[str], vectors: bool = True, **more: Any
+    in_session: InSession,
+    space_id: str,
+    texts: Sequence[str],
+    vectors: bool = True,
+    filename: str = "lecture.pdf",
+    status: str = "done",
+    **more: Any,
 ) -> uuid.UUID:
     """A document with one chunk for each text, as a worker would have left it."""
     document_id = uuid.uuid4()
@@ -35,11 +52,11 @@ def add_document(
             Document(
                 id=document_id,
                 space_id=uuid.UUID(space_id),
-                filename="lecture.pdf",
+                filename=filename,
                 kind="pdf",
                 size_bytes=1,
                 sha256=document_id.hex,
-                status="done",
+                status=status,
             )
         )
         await session.flush()
@@ -70,7 +87,21 @@ async def add_vectors(session: AsyncSession, chunk_id: uuid.UUID, embedding: Emb
 def searched(
     in_session: InSession, space_id: str, question: str, models: FakeModels, **options: Any
 ) -> list[Found]:
+    if options.pop("whole", False):
+        return [found for item in listed(in_session, space_id) for found in item[1]]
     result: Any = in_session(lambda s: search(s, models, uuid.UUID(space_id), question, **options))
+    return list(result)
+
+
+def listed(in_session: InSession, space_id: str) -> list[tuple[Listed, list[Found]]]:
+    """Every document of a space and its chunks, as for a question about a whole document."""
+
+    async def work(session: AsyncSession) -> list[tuple[Listed, list[Found]]]:
+        space = uuid.UUID(space_id)
+        documents = await list_documents(session, space)
+        return [(d, await read_document(session, space, d.id)) for d in documents]
+
+    result: Any = in_session(work)
     return list(result)
 
 
@@ -83,6 +114,8 @@ WAYS = [
     pytest.param({"method": Method.HYBRID}, id="hybrid"),
     pytest.param({"method": Method.VECTOR, "candidates": 50}, id="vector-reranked"),
     pytest.param({"method": Method.HYBRID, "candidates": 50}, id="hybrid-reranked"),
+    # Not a search: a whole document, for a question about all of it (answer/whole.py).
+    pytest.param({"whole": True}, id="whole"),
 ]
 
 SHARED = "The learning rate is halved after every third epoch"
@@ -98,7 +131,9 @@ QUESTION = "When is the learning rate halved"
 
 
 def test_every_way_to_search_is_tested() -> None:
-    assert {way.values[0]["method"] for way in WAYS} == set(Method)  # type: ignore[index]
+    ways = [dict(way.values[0]) for way in WAYS]  # type: ignore[call-overload]
+    assert {way["method"] for way in ways if "method" in way} == set(Method)
+    assert {"whole": True} in ways
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -125,7 +160,47 @@ def test_nothing_of_another_space_is_found(
     for space_id, document_id in ((me.personal_space, mine), (other.personal_space, theirs)):
         found = searched(in_session, space_id, QUESTION, FakeModels(), limit=limit, **way)
         assert {item.chunk.document_id for item in found} == {document_id}
-        assert "learning rate" in found[0].chunk.text
+        assert "learning rate" in found[0].chunk.text or "whole" in way
+
+
+def test_a_document_is_only_read_in_its_own_space(
+    new_person: NewPerson, in_session: InSession
+) -> None:
+    """Whatever id is asked for, and even if the person may see the other space too."""
+    me, other = new_person(), new_person()
+    shared = other.create_group(me)
+    ids = {
+        space: add_document(in_session, space, texts)
+        for space, texts in (
+            (me.personal_space, MINE),
+            (other.personal_space, THEIRS),
+            (shared, THEIRS),
+        )
+    }
+    for space in ids:
+        assert [(d.id, d.space_id) for d, _ in listed(in_session, space)] == [
+            (ids[space], uuid.UUID(space))
+        ]
+        for home, document_id in ids.items():
+
+            async def read(
+                session: AsyncSession, space: str = space, document_id: uuid.UUID = document_id
+            ) -> list[Found]:
+                return await read_document(session, uuid.UUID(space), document_id)
+
+            found: Any = in_session(read)
+            assert bool(found) == (home == space)
+
+
+def test_a_document_is_read_in_its_own_order(new_person: NewPerson, in_session: InSession) -> None:
+    space_id = new_person().personal_space
+    texts = [f"Part {number}" for number in (3, 1, 2, 10, 4)]
+    # Without vectors too: nothing is searched for.
+    add_document(in_session, space_id, texts, vectors=False)
+    [(document, found)] = listed(in_session, space_id)
+    assert [item.chunk.text for item in found] == texts
+    assert (document.filename, document.done) == ("lecture.pdf", True)
+    assert {item.filename for item in found} == {"lecture.pdf"}
 
 
 @pytest.mark.parametrize("way", WAYS)

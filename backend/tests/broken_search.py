@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Chunk, ChunkEmbedding, Document
 from retrieval.client import Models
-from retrieval.search import Found
+from retrieval.search import Found, Listed
 
 
 async def search_everywhere(
@@ -34,11 +34,48 @@ async def search_and_lie(
     session: AsyncSession, models: Models, space_id: uuid.UUID, question: str, limit: int
 ) -> list[Found]:
     """The same, and every chunk claims to be in the space that was asked about."""
-
-    def disguised(item: Found) -> Found:
-        names = ("id", "document_id", "kind", "heading", "text", "description", "regions")
-        copy = Chunk(space_id=space_id, **{name: getattr(item.chunk, name) for name in names})
-        return replace(item, chunk=copy)
-
     found = await search_everywhere(session, models, space_id, question, limit)
-    return [disguised(item) for item in found]
+    return [_disguised(item, space_id) for item in found]
+
+
+def _disguised(item: Found, space_id: uuid.UUID) -> Found:
+    names = ("id", "document_id", "kind", "heading", "text", "description", "regions")
+    copy = Chunk(space_id=space_id, **{name: getattr(item.chunk, name) for name in names})
+    return replace(item, chunk=copy)
+
+
+# --- The same for questions about a whole document ------------------------------------------------
+
+
+async def list_everywhere(session: AsyncSession, space_id: uuid.UUID) -> list[Listed]:
+    """What `retrieval.list_documents` would be without its filter."""
+    rows = await session.execute(
+        select(Document.id, Document.space_id, Document.filename, Document.created_at).order_by(
+            Document.filename, Document.id
+        )
+    )
+    return [Listed(id_, home, name, created, True) for id_, home, name, created in rows]
+
+
+async def list_and_lie(session: AsyncSession, space_id: uuid.UUID) -> list[Listed]:
+    return [replace(item, space_id=space_id) for item in await list_everywhere(session, space_id)]
+
+
+async def read_anywhere(
+    session: AsyncSession, space_id: uuid.UUID, document_id: uuid.UUID
+) -> list[Found]:
+    """What `retrieval.read_document` would be without its filter."""
+    rows = await session.execute(
+        select(Chunk, Document.filename)
+        .join(Document, Document.id == Chunk.document_id)
+        .where(Chunk.document_id == document_id)
+        .order_by(Chunk.ordinal)
+    )
+    return [Found(chunk, filename, 0.0, 0.0, 0.0) for chunk, filename in rows]
+
+
+async def read_and_lie(
+    session: AsyncSession, space_id: uuid.UUID, document_id: uuid.UUID
+) -> list[Found]:
+    found = await read_anywhere(session, space_id, document_id)
+    return [_disguised(item, space_id) for item in found]

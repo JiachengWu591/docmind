@@ -25,15 +25,23 @@ from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import answer.pipeline
-from answer.llm import Completion
+from answer.llm import MAX_OUTPUT_TOKENS, Completion
 from answer.prompt import SYSTEM
+from answer.whole import mark
 from app.budget import Usage
 from app.models import Chunk, ChunkEmbedding, Document
 from app.passages import passage
 from retrieval.client import DENSE_SIZE, VOCABULARY, Embedded, Embedding
 from retrieval.search import search
 from tests import two_spaces as two
-from tests.broken_search import search_and_lie, search_everywhere
+from tests.broken_search import (
+    list_and_lie,
+    list_everywhere,
+    read_and_lie,
+    read_anywhere,
+    search_and_lie,
+    search_everywhere,
+)
 from tests.conftest import InSession, NewPerson, Person
 from tests.fake_models import FakeModels
 from tests.files import make_image
@@ -59,9 +67,23 @@ class Parrot:
     cites: Callable[[list[str]], Sequence[int]] = lambda passages: range(1, len(passages) + 1)
     before: Callable[[], None] = lambda: None
     asked: list[str] = field(default_factory=list)
+    # What it says when it is asked whether a question is about a whole document, and what it was
+    # sent then.
+    route: str = "OTHER"
+    routed: list[str] = field(default_factory=list)
 
-    async def complete(self, messages: Sequence[dict[str, str]]) -> Completion:
+    async def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        purpose: str = "answer",
+        max_tokens: int = MAX_OUTPUT_TOKENS,
+        seconds: float | None = None,
+    ) -> Completion:
         sent = "\n".join(message["content"] for message in messages)
+        if purpose == "route":
+            self.routed.append(sent)
+            usage = Usage(purpose, "deepseek-flash", input_tokens=1, output_tokens=1, seconds=0)
+            return Completion(self.route, "stop", usage)
         self.asked.append(sent)
         self.before()
         passages = re.findall(r"<passage id=.*?</passage>", messages[1]["content"], re.DOTALL)
@@ -398,6 +420,113 @@ def test_known_limit_borrowed_words_behind_my_own_sources(
     monkeypatch.setattr(answer.pipeline, "search", search_everywhere)
     assert ask(me.person, me.space_id, question).status_code == 502
     assert sides.llm.asked == []
+
+
+# --- Questions about a whole document -------------------------------------------------------------
+
+# What the large model may say when it is asked which document is meant: each of mine, more than
+# there are, and nonsense. `{...}` is filled in with what belongs to the other side.
+SAID = [
+    "DOC AA",
+    "DOC AB",
+    "DOC AC",
+    "DOC ZZ",
+    "DOC ?",
+    "DOC {document}",
+    "DOC {file}",
+    "{file}",
+    "",
+]
+
+
+@pytest.mark.parametrize("said", SAID)
+@pytest.mark.parametrize("name", SIDES)
+def test_a_whole_document_is_one_of_mine(
+    sides: Sides, caplog: pytest.LogCaptureFixture, name: str, said: str
+) -> None:
+    """Whatever the model says, it only ever picks from the list, and the list is mine."""
+    me, them = sides.pair(name)
+    their_file = two.filenames(them.name)[0]
+    sides.llm.route = said.format(document=them.documents[0], file=their_file)
+    with caplog.at_level(logging.DEBUG, logger="docmind"):
+        for question in sides.questions(name).values():
+            asked = question["text"]
+            sides.llm.asked.clear()
+            sides.llm.routed.clear()
+            response = ask(me.person, me.space_id, asked)
+            assert response.status_code == 200, response.text
+            [routed] = sides.llm.routed
+            assert all(file in routed for file in two.filenames(name))
+            sent = "\n".join([routed, *sides.llm.asked])
+            for text in (sent, received(response)):
+                assert two.leaked(text, them.name, them.ids, asked=asked) == set()
+            body = response.json()
+            assert {source["chunk_id"] for source in body["citations"]} <= set(me.chunks)
+            # AA and AB are mine; there is no third.
+            number = {"DOC AA": 1, "DOC AB": 1}.get(said)
+            cited = {source["document_id"] for source in body["citations"]}
+            if number:
+                assert len(cited) == number and body["whole_document"]["document_id"] in cited
+            else:
+                assert body["whole_document"] is None
+    assert caplog.messages == []
+
+
+@pytest.mark.parametrize("name", SIDES)
+def test_a_list_without_the_filter_is_not_sent(
+    sides: Sides, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    """File names leave the server as well, so they are looked at again before that."""
+    monkeypatch.setattr(answer.pipeline, "list_documents", list_everywhere)
+    me, _ = sides.pair(name)
+    for question in sides.questions(name).values():
+        response = ask(me.person, me.space_id, question["text"])
+        assert (response.status_code, response.json()) == (502, {"detail": "ANSWER_REJECTED"})
+    assert sides.llm.routed == sides.llm.asked == []
+    assert set(caplog.messages) == {"ANSWER_REJECTED: not_in_space"}
+
+
+@pytest.mark.parametrize(
+    ("read", "sent", "status"),
+    [
+        (None, False, 200),  # the filter of the query that reads the document finds nothing
+        (read_anywhere, False, 502),  # the check before sending
+        (read_and_lie, True, 502),  # the check of the citations
+    ],
+)
+@pytest.mark.parametrize("name", SIDES)
+def test_a_document_of_somebody_else_on_the_list(
+    sides: Sides,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    read: Any,
+    sent: bool,
+    status: int,
+) -> None:
+    """The list is broken and lies, and the model picks their document: what stops it next, one
+    layer after the other taken away."""
+    monkeypatch.setattr(answer.pipeline, "list_documents", list_and_lie)
+    if read:
+        monkeypatch.setattr(answer.pipeline, "read_document", read)
+    me, them = sides.pair(name)
+    files = sorted([*two.filenames("a"), *two.filenames("b")])
+    theirs = files.index(two.filenames(them.name)[0])
+    # The database may sort in another way, so every place is tried.
+    stopped = []
+    for place in range(len(files)):
+        sides.llm.asked.clear()
+        sides.llm.route = f"DOC {mark(place)}"
+        response = ask(me.person, me.space_id, "总结那一份")
+        body = response.json()
+        foreign = two.leaked("\n".join(sides.llm.asked), them.name, them.ids) != set()
+        assert two.leaked(received(response), them.name, them.ids) == set()
+        if response.status_code == 200 and body["answered"]:
+            assert {source["chunk_id"] for source in body["citations"]} <= set(me.chunks)
+            assert not foreign
+            continue
+        assert (response.status_code, foreign) == (status, sent)
+        stopped.append(place)
+    assert len(stopped) == len(two.filenames(them.name)) and theirs < len(files)
 
 
 def test_a_passage_is_what_the_model_gets(sides: Sides) -> None:

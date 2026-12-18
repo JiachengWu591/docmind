@@ -20,13 +20,9 @@ out/
 .env.*
 !.env.example
 
-# User data and private evaluation data: never committed (PROJECT_SPEC §5, §7)
-data/samples/
-data/uploads/
-data/eval_private/
-data/cache/
-# Parser outputs and comparisons of the private samples
-data/reports/
+# User data, private evaluation data, and what is made of them: never committed (PROJECT_SPEC §5,
+# §7). The whole folder, so that a new one in it is never forgotten here.
+/data/
 
 # Local model weights and indexes
 models/

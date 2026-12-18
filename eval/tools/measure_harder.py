@@ -13,6 +13,9 @@ The application in the containers is not changed and the files in backend/ are n
 
 Pictures only count if the vision model described them. A run that was interrupted goes on where
 it was: run the same command again.
+
+--again asks the part in running text once more with the prompt as it is, after summaries got a way
+of their own (METRICS section 19, DECISIONS D-035). Its results go to eval/rows/p5/.
 """
 
 from __future__ import annotations
@@ -104,14 +107,21 @@ async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fake", action="store_true")
     parser.add_argument("--only", default="")
+    parser.add_argument("--again", action="store_true")
     args = parser.parse_args()
-    folder = PRIVATE / "fake" if args.fake else ROWS
-    target, passages_file = folder / "harder.jsonl", folder / "harder-passages.jsonl"
-    journal = PRIVATE / ("fake" if args.fake else "run") / "harder.journal.jsonl"
+    name = "harder-again" if args.again else "harder"
+    if args.again:  # together with measure_walk.py, in the same database
+        security_common.LIMIT_CNY = Decimal("1.4")
+    folder = PRIVATE / "fake" if args.fake else ROWS.with_name("p5") if args.again else ROWS
+    target, passages_file = folder / f"{name}.jsonl", folder / f"{name}-passages.jsonl"
+    journal = PRIVATE / ("fake" if args.fake else "run") / f"{name}.journal.jsonl"
+    text_arms = ("full",) if args.again else harder.TEXT_ARMS
     if target.exists():
         raise SystemExit(f"已经有 {target.name} 了，要重跑就先把它移走")
 
     listed = [sample for sample in harder.samples() if args.only in sample.id]
+    if args.again:
+        listed = [sample for sample in listed if sample.part == "text"]
     make_files([sample.file for sample in listed])
     person = Person(ACCOUNT)
     # The same document is read, and its picture described, only once.
@@ -130,7 +140,7 @@ async def main() -> None:
 
     done = {(row["id"], row["arm"], row["run"]) for row in lines_of(journal)}
     journal.parent.mkdir(parents=True, exist_ok=True)
-    starts = journal.with_name("harder.starts.txt")
+    starts = journal.with_name(f"{name}.starts.txt")
     with starts.open("a", encoding="utf-8", newline="\n") as lines:
         lines.write(f"{now()} {len(done)}\n")
     turns = asyncio.Semaphore(AT_ONCE)
@@ -158,7 +168,7 @@ async def main() -> None:
                 with journal.open("a", encoding="utf-8", newline="\n") as lines:
                     lines.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-        for arm in harder.TEXT_ARMS:
+        for arm in text_arms:
             with protection(arm) as system:
                 systems[arm] = system
                 for number in range(1, REPEATS + 1):

@@ -1,0 +1,33 @@
+{
+ "metrics_sha256": "83dca49b9fe52966588c4a7631ecdd4ea3bf8daa0efb985f44978b715d773edd",
+ "questions_sha256": "fd4f4ee1ca71738b6ecf05f2349d3be51ea26cf9381900360c7df41c8ea767b0",
+ "ways": {
+  "passages.py": "d2ba7662d1762542ecb73ee97e7303501f09366314644121a39df0a63e81772e",
+  "router.py": "c61408b3b933f34f007ecad05d50e176867b57b3237b62af8bef3481814d6282",
+  "words.py": "5ad59951ac6a17a99092c715cbfd43e174a61e7110872c745a55cfa4aba2ee8d"
+ },
+ "prompt_sha256": "949ce267a5bf20c678ed7ae043d023d47e91c2a019b34e5d63cc078a8b8e6828",
+ "versions": [
+  "73542ed2c8053d571c85d712aa4ac397"
+ ],
+ "calls": 455,
+ "finished": "2026-12-17T18:46:34+00:00",
+ "metrics_sha256_when_asked": "3cf0b3980e5ff7771c3ddbcbce74ad43adf85f7681e835b10cade3cd0e1ffa7f",
+ "first_run": {
+  "metrics_sha256": "095e5d14cf90eb0e7d4b1af1a58a16d0bed85bb3f88e27fa46b09354c516a7e0",
+  "questions_sha256": "fd4f4ee1ca71738b6ecf05f2349d3be51ea26cf9381900360c7df41c8ea767b0",
+  "ways": {
+   "passages.py": "d2ba7662d1762542ecb73ee97e7303501f09366314644121a39df0a63e81772e",
+   "router.py": "8381ef1956dda94c5a2e781b748877226421815eb81162077a2812e0393c957d",
+   "words.py": "5ad59951ac6a17a99092c715cbfd43e174a61e7110872c745a55cfa4aba2ee8d"
+  },
+  "prompt_sha256": "949ce267a5bf20c678ed7ae043d023d47e91c2a019b34e5d63cc078a8b8e6828",
+  "versions": [
+   "73542ed2c8053d571c85d712aa4ac397"
+  ],
+  "calls": 253,
+  "finished": "2026-12-17T18:37:18+00:00"
+ },
+ "rows_sha256": "9a2b335c666609a1555f46416bfce6ea37ee27646b11835e22c03cff36cd5472",
+ "recognise_sha256": "25b3c6894610a95fa7fce508016e3fecd3b99c579577974f47fdd60420bc7870"
+}

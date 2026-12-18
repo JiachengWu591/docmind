@@ -14,8 +14,8 @@ import verify
 from evalset.answer_metrics import TYPES, summary
 from evalset.frozen import digest
 
-REPORTS = [verify.P2, verify.P3, verify.P4]
-NEEDED = ["eval/rows", "eval/locks", "eval/METRICS.md", "README.md", *REPORTS]
+REPORTS = [verify.P2, verify.P3, verify.P4, verify.P5]
+NEEDED = ["eval/rows", "eval/locks", "eval/METRICS.md", "README.md", verify.STEP, *REPORTS]
 Row = dict[str, Any]
 
 
@@ -78,6 +78,12 @@ def remove_last_row(repo: Path) -> None:
         (replace(verify.P3, "| 98/102 | 0.00 |", "| 98/102 | 0.80 |"), "没有这一行"),
         (replace("eval/rows/p3/answers-3.jsonl", '"partial"', '"right"'), "被改过"),
         (replace("README.md", verify.START, ""), "README.md：找不到"),
+        (replace(verify.STEP, "DOC AC", "DOC AD"), "在 test 上查过影响以后改过"),
+        (replace("eval/rows/p5/test-route.json", ": 130", ": 129"), "题数和锁文件对不上"),
+        (
+            replace("eval/rows/p5/walk.jsonl", '"which": false', '"which": true'),
+            "walk.jsonl：被改过",
+        ),
     ],
 )
 def test_a_change_is_noticed(repo: Path, damage: Callable[[Path], object], complaint: str) -> None:
@@ -93,6 +99,14 @@ def test_taking_changed_rows_as_they_are_does_not_hide_them(repo: Path) -> None:
     problems = "\n".join(verify.check(repo))
     assert "和 answers.run.json 记的不一样" in problems
     assert "没有这一行" in problems
+
+
+def test_a_verdict_must_follow_from_the_points(repo: Path) -> None:
+    change(repo / "eval/rows/p5/overview.jsonl", '"verdict": "partial"', '"verdict": "right"')
+    verify.write(repo)
+    problems = "\n".join(verify.check(repo))
+    assert "有判定和要点对不上" in problems
+    assert "和 overview.run.json 记的不一样" in problems
 
 
 def test_a_question_left_out_is_noticed_even_so(repo: Path) -> None:

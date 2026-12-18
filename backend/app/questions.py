@@ -1,7 +1,8 @@
 """Asking a question about the documents of a space.
 
 Questions and answers are not stored, and never logged (PROJECT_SPEC section 7). What is kept of
-a question is one line of numbers: tokens, cost and seconds (app/budget.py).
+a question is a line of numbers for each call of the large model: tokens, cost and seconds
+(app/budget.py).
 """
 
 import logging
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from answer.check import AnswerRejected
 from answer.llm import NoCompletion
-from answer.pipeline import answer
+from answer.pipeline import WhichDocument, answer
 from app.auth import CurrentUser
 from app.budget import BudgetExhausted
 from app.db import SessionDep
@@ -29,6 +30,8 @@ router = APIRouter(prefix="/spaces/{space_id}/questions", tags=["questions"])
 
 NOT_FOUND_ZH = "资料里没有找到这个问题的答案。"
 NOT_FOUND_EN = "The documents in this space do not contain an answer to this question."
+WHICH_ZH = "没有看出你问的是哪一份文件。请写上文件名，再问一次。"
+WHICH_EN = "It is not clear which document you mean. Please ask again and name the file."
 
 
 class QuestionIn(BaseModel):
@@ -53,11 +56,26 @@ class CitationOut(BaseModel):
     )
 
 
+class WholeOut(BaseModel):
+    document_id: uuid.UUID
+    filename: str
+    passages_read: int = Field(description="Fewer than `passages` if the document is too long")
+    passages: int
+
+
 class AnswerOut(BaseModel):
     # False: the documents do not say. Then `answer` says so, and there are no citations.
     answered: bool
     answer: str
     citations: list[CitationOut]
+    which_document: bool = Field(
+        default=False,
+        description="The question is about a whole document and does not say which. `answer` "
+        "asks for its name; `answered` is false",
+    )
+    whole_document: WholeOut | None = Field(
+        default=None, description="Set if this is an answer about a whole document"
+    )
     # One of the citations has a description that a model wrote. Whoever shows the answer says so:
     # the answering model is told to, but often does not (DECISIONS D-026).
     ai_description_cited: bool
@@ -107,13 +125,30 @@ async def ask_question(
         raise _problem(status.HTTP_502_BAD_GATEWAY, "ANSWER_REJECTED", exc) from exc
     # The caller may have left the space in the meantime.
     await find_access(session, space_id, user)
+    chinese = re.search(r"[㐀-鿿]", body.question)
+    if isinstance(result, WhichDocument):
+        text = WHICH_ZH if chinese else WHICH_EN
+        return AnswerOut(
+            answered=False,
+            answer=text,
+            citations=[],
+            which_document=True,
+            ai_description_cited=False,
+        )
     if result is None:
-        chinese = re.search(r"[㐀-鿿]", body.question)
         text = NOT_FOUND_ZH if chinese else NOT_FOUND_EN
         return AnswerOut(answered=False, answer=text, citations=[], ai_description_cited=False)
+    whole = result.whole
     return AnswerOut(
         answered=True,
         answer=result.text,
         citations=[_citation(item) for item in result.citations],
+        whole_document=whole
+        and WholeOut(
+            document_id=whole.document_id,
+            filename=whole.filename,
+            passages_read=whole.passages,
+            passages=whole.of,
+        ),
         ai_description_cited=any(item.chunk.description for item in result.citations),
     )

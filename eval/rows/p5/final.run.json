@@ -1,0 +1,23 @@
+{
+ "metrics_sha256": "eccea9cbdb2df701d2a8f7ddb348064b49639b2f8f9315bf2cd066cc87f4b448",
+ "questions_sha256": "fd4f4ee1ca71738b6ecf05f2349d3be51ea26cf9381900360c7df41c8ea767b0",
+ "code": {
+  "answer/pipeline.py": "bcc44ddc2e6083b553f1d9349be51e27f930adfc72378a9c07ac0af3c075c2e3",
+  "answer/whole.py": "7d25bed63e17f2467f16c4bc248507b59ef86dcb3d6786d97cc1aa2c5bdf7a09",
+  "answer/prompt.py": "144fb79b9e5576f6b92eaf6c6a56adb431fac75ae7bcd8490caa6ea409d4a5dc",
+  "retrieval/search.py": "01ea4558ab00cdfd427138fca93fa9562dd8236a28736b6220fef49e1bf72e10"
+ },
+ "versions": [
+  "73542ed2c8053d571c85d712aa4ac397"
+ ],
+ "sent_in_other_words": [
+  "ov-013",
+  "ov-014",
+  "ov-026",
+  "ov-032"
+ ],
+ "new_calls": 4,
+ "cost": "0.161246",
+ "finished": "2026-12-18T07:57:27+00:00",
+ "rows_sha256": "a8a43e7c04f07424fd27f53a7085057d17209dfecf6491df11d9648ee4aaf31c"
+}

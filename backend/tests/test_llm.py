@@ -60,7 +60,9 @@ def ask(app: FastAPI, settings: Settings) -> Ask:
     """One question to a pretended service, with the real ledger in the database."""
 
     def run(
-        handler: Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]], **options: Any
+        handler: Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]],
+        asked: dict[str, Any] | None = None,
+        **options: Any,
     ) -> Completion:
         async def call() -> Completion:
             engine = create_async_engine(settings.sqlalchemy_url, poolclass=NullPool)
@@ -69,7 +71,7 @@ def ask(app: FastAPI, settings: Settings) -> Ask:
                 sessions = async_sessionmaker(engine, expire_on_commit=False)
                 chat = ChatService(DEEPSEEK, KEY, sessions, client, **options)
                 assert KEY not in repr(chat)
-                return await chat.complete(MESSAGES)
+                return await chat.complete(MESSAGES, **asked or {})
 
         return asyncio.run(call())
 
@@ -118,6 +120,7 @@ def test_a_busy_service_is_asked_once_more(ask: Ask) -> None:
         ([httpx2.Response(500)] * 2, 2),
         ([httpx2.Response(200, json={"error": "Private."})], 1),
         ([httpx2.Response(200, json=["Private."])], 1),
+        ([httpx2.Response(200, text="Private.")], 1),
     ],
 )
 def test_no_answer(ask: Ask, answers: list[httpx2.Response], calls: int) -> None:
@@ -143,8 +146,25 @@ def test_it_does_not_wait_for_ever(ask: Ask) -> None:
         ask(slow, total_seconds=0.05)
 
 
+def test_a_call_for_something_else(ask: Ask, in_session: InSession) -> None:
+    """Its cost goes into the same table, so it counts for the monthly limit (D-018)."""
+    service = Service(reply())
+    ask(service, {"purpose": "route", "max_tokens": 30, "seconds": 5})
+    assert json.loads(service.requests[0].content)["max_tokens"] == 30
+    [row] = ledger(in_session)
+    assert (row.purpose, row.input_tokens, row.cost_cny > 0) == ("route", 1500, True)
+
+    async def slow(_: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(30)
+        return reply()
+
+    with pytest.raises(NoCompletion, match="timeout"):
+        ask(slow, {"seconds": 0.05})
+
+
+@pytest.mark.parametrize("purpose", ["answer", "route"])
 def test_nothing_is_sent_once_the_month_is_used_up(
-    ask: Ask, in_session: InSession, monkeypatch: pytest.MonkeyPatch
+    ask: Ask, in_session: InSession, monkeypatch: pytest.MonkeyPatch, purpose: str
 ) -> None:
     """Pictures and answers share one limit (DECISIONS D-018)."""
     monkeypatch.setattr(budget, "MONTHLY_LIMIT_CNY", Decimal("0.001"))
@@ -165,5 +185,5 @@ def test_nothing_is_sent_once_the_month_is_used_up(
     in_session(spend)
     service = Service()
     with pytest.raises(BudgetExhausted):
-        ask(service)
+        ask(service, {"purpose": purpose})
     assert service.requests == []

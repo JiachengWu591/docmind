@@ -28,8 +28,14 @@ class FakeLlm:
         self.sessions = sessions
         self.asked: Counter[int] = Counter()
 
-    async def complete(self, messages: Sequence[dict[str, str]]) -> Completion:
+    async def complete(
+        self, messages: Sequence[dict[str, str]], purpose: str = "answer", **_: object
+    ) -> Completion:
         text = messages[-1]["content"]
+        if purpose == "route":  # no question is about a whole document here
+            usage = Usage(purpose, "deepseek-flash", len(text) // 3, 1, seconds=0.05)
+            await record_usage(self.sessions, usage)
+            return Completion("OTHER", "stop", usage)
         [question] = re.findall(r"<question>\n(.*)\n</question>", text, re.DOTALL)
         passages = text.count("<passage ")
         number = zlib.crc32(question.encode())

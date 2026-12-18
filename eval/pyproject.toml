@@ -33,7 +33,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "PTH"]
 
 [tool.mypy]
 strict = true
-files = ["evalset", "security", "tests", "verify.py"]
+files = ["evalset", "overview", "security", "tests", "verify.py"]
 
 [[tool.mypy.overrides]]
 # pypdfium2 ships no type information. Pillow is only in the worker's image.

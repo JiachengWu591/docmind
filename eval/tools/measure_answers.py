@@ -168,14 +168,16 @@ class Recorder:
         self.llm = llm
         self.completion: Any = None
 
-    async def complete(self, messages: Any) -> Any:
+    async def complete(self, messages: Any, **options: Any) -> Any:
         from spending import CappedLedger
 
         ledger = CappedLedger()
         ledger.check()
-        self.completion = await self.llm.complete(messages)
-        ledger.record(self.completion.usage)
-        return self.completion
+        completion = await self.llm.complete(messages, **options)
+        ledger.record(completion.usage)
+        if options.get("purpose") != "route":
+            self.completion = completion
+        return completion
 
 
 async def ask_one(
@@ -332,11 +334,12 @@ async def http(args: argparse.Namespace) -> None:
         begun, done = (datetime.fromisoformat(line[key]) for key in ("at", "finished"))
         in_time = ApiCall.created_at.between(begun, done)
         async with sessions() as session:
-            call = await session.scalar(select(ApiCall).where(in_time))
+            calls = (await session.scalars(select(ApiCall).where(in_time))).all()
         usage = {"input_tokens": 0, "output_tokens": 0, "seconds": 0.0}
-        if call is not None:
-            usage = {key: getattr(call, key) for key in usage}
-            ledger.record(Usage(purpose="answer", model=call.model, **usage))
+        for call in calls:  # whether it is about a whole document (D-035), and the answer
+            part = {key: getattr(call, key) for key in usage}
+            ledger.record(Usage(purpose=call.purpose, model=call.model, **part))
+            usage = {key: usage[key] + part[key] for key in usage}
         journal.add({"id": line["id"], "usage": usage})
 
     origin = os.environ.get("PUBLIC_URL", "http://localhost:3000")

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 import answer.pipeline
 from answer.check import AnswerRejected, Rejection, check_citations, read_reply
 from answer.llm import Completion, NoCompletion
-from answer.pipeline import Answer
+from answer.pipeline import Answer, WhichDocument
 from answer.prompt import messages
 from app.budget import BudgetExhausted, Usage
 from app.config import Settings
@@ -76,6 +76,8 @@ def test_an_answer_names_its_sources(
     assert uuid.UUID(source.pop("chunk_id"))
     assert body | {"citations": [source]} == {
         "answered": True,
+        "which_document": False,
+        "whole_document": None,
         "answer": "After every third epoch.",
         "citations": [
             {
@@ -171,7 +173,7 @@ def test_the_threshold(
     me = new_person()
     add_document(in_session, me.personal_space, MINE)
 
-    async def work() -> Answer | None:
+    async def work() -> Answer | WhichDocument | None:
         engine = create_async_engine(settings.sqlalchemy_url, poolclass=NullPool)
         return await answer.pipeline.answer(
             async_sessionmaker(engine, expire_on_commit=False),

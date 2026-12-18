@@ -37,8 +37,17 @@ class NoCompletion(Exception):
 
 
 class Llm(Protocol):
-    async def complete(self, messages: Sequence[dict[str, str]]) -> Completion:
-        """Raises NoCompletion, and BudgetExhausted before anything is sent."""
+    async def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        purpose: str = "answer",
+        max_tokens: int = MAX_OUTPUT_TOKENS,
+        seconds: float | None = None,
+    ) -> Completion:
+        """Raises NoCompletion, and BudgetExhausted before anything is sent.
+
+        `purpose` is what the cost is listed under. `seconds`: not the usual time limit.
+        """
 
 
 def _client() -> httpx2.AsyncClient:
@@ -56,24 +65,30 @@ class ChatService:
     wait: Callable[[float], Awaitable[None]] = asyncio.sleep
     total_seconds: float = TOTAL_SECONDS
 
-    async def complete(self, messages: Sequence[dict[str, str]]) -> Completion:
+    async def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        purpose: str = "answer",
+        max_tokens: int = MAX_OUTPUT_TOKENS,
+        seconds: float | None = None,
+    ) -> Completion:
         await check_budget(self.sessions)
         body = {
             "model": self.service.model,
-            "max_tokens": MAX_OUTPUT_TOKENS,
+            "max_tokens": max_tokens,
             "temperature": 0,
             "messages": list(messages),
             **self.service.no_thinking,
         }
         started = time.monotonic()
         try:
-            async with asyncio.timeout(self.total_seconds):
+            async with asyncio.timeout(self.total_seconds if seconds is None else seconds):
                 answer = await self._post(body)
         except TimeoutError as exc:
             raise NoCompletion(f"{self.service.model}: timeout") from exc
         counted = answer.get("usage") or {}
         usage = Usage(
-            purpose="answer",
+            purpose=purpose,
             model=self.service.model,
             input_tokens=int(counted.get("prompt_tokens") or 0),
             output_tokens=int(counted.get("completion_tokens") or 0),
@@ -102,7 +117,11 @@ class ChatService:
                 problem = type(exc).__name__
                 continue
             if response.status_code == 200:
-                answer = response.json()
+                try:
+                    answer = response.json()
+                except ValueError:  # its message would quote the answer
+                    problem = "not JSON"
+                    break
                 return answer if isinstance(answer, dict) else {}
             problem = f"HTTP {response.status_code}"
             if response.status_code != 429 and response.status_code < 500:

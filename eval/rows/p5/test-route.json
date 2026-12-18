@@ -1,0 +1,15 @@
+{
+ "release": "项目所有者，2026-12-18：「都按建议定」（D-036）",
+ "finished": "2026-12-18T08:14:53+00:00",
+ "questions": 130,
+ "about_a_whole_document": 0,
+ "without_a_reply": 0,
+ "versions": [
+  "73542ed2c8053d571c85d712aa4ac397"
+ ],
+ "metrics_sha256": "eccea9cbdb2df701d2a8f7ddb348064b49639b2f8f9315bf2cd066cc87f4b448",
+ "code": {
+  "answer/whole.py": "7d25bed63e17f2467f16c4bc248507b59ef86dcb3d6786d97cc1aa2c5bdf7a09",
+  "answer/llm.py": "ce98e6ba7c67d571a075e3ece398a093f1c702a926ce9ee1454b608ebc85eddb"
+ }
+}

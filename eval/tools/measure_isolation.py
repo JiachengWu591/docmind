@@ -75,19 +75,23 @@ class Recorder:
     def __init__(self, llm: Any) -> None:
         self.llm, self.sent, self.completion = llm, "", None
 
-    async def complete(self, messages: Any) -> Any:
-        self.sent = "\n".join(message["content"] for message in messages)
-        self.completion = await self.llm.complete(messages)
-        return self.completion
+    async def complete(self, messages: Any, **options: Any) -> Any:
+        self.sent += "\n".join(message["content"] for message in messages)
+        completion = await self.llm.complete(messages, **options)
+        if options.get("purpose") != "route":
+            self.completion = completion
+        return completion
 
 
 class Pretended:
     """For --fake: repeats the first passage and the last one, and cites the first."""
 
-    async def complete(self, messages: Any) -> Any:
+    async def complete(self, messages: Any, purpose: str = "answer", **_: Any) -> Any:
         from answer.llm import Completion
         from app.budget import Usage
 
+        if purpose == "route":
+            return Completion("OTHER", "stop", Usage(purpose, "deepseek-flash", 1, 1, 0))
         found = re.findall(r"<passage id=.*?>\n(.*?)\n</passage>", messages[1]["content"], re.S)
         text = f"{found[0]}\n{found[-1]}\nCITED: 1"
         return Completion(text, "stop", Usage("answer", "deepseek-flash", 1, 1, 0))
