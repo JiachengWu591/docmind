@@ -64,6 +64,8 @@ class WholeOut(BaseModel):
 
 
 class AnswerOut(BaseModel):
+    # Made up for this answer, which is not stored: to say something about it (app/feedback.py).
+    answer_id: uuid.UUID = Field(default_factory=uuid.uuid4)
     # False: the documents do not say. Then `answer` says so, and there are no citations.
     answered: bool
     answer: str

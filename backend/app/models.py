@@ -298,3 +298,33 @@ class ApiCall(Base):
     output_tokens: Mapped[int]
     cost_cny: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     seconds: Mapped[float]
+
+
+class FeedbackReason(enum.StrEnum):
+    """Why an answer was not useful."""
+
+    WRONG = "wrong"
+    INCOMPLETE = "incomplete"
+    BAD_SOURCE = "bad_source"  # the cited place does not say so
+    MISSED = "missed"  # "not in the documents", but it is
+    OTHER = "other"
+
+
+class Feedback(Base):
+    """What somebody thought of an answer (app/feedback.py). The answer itself is not stored."""
+
+    __tablename__ = "feedback"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    answer_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    space_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("spaces.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    useful: Mapped[bool]
+    reason: Mapped[FeedbackReason | None] = mapped_column(text_enum(FeedbackReason))
+    # Only if the person allowed it.
+    question: Mapped[str | None] = mapped_column(Text)

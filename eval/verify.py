@@ -602,6 +602,7 @@ def check_security(repo: Path) -> list[str]:
 OVERVIEW, RECOGNISE = "p5/overview.jsonl", "p5/recognise.jsonl"
 FINAL, WALK, AGAIN = "p5/final.jsonl", "p5/walk.jsonl", "p5/harder-again.jsonl"
 TEST_ROUTE = "p5/test-route.json"
+PICK = "p5/pick.jsonl"
 # The step that the test questions went through once (DECISIONS D-036).
 STEP = "backend/answer/whole.py"
 
@@ -622,6 +623,8 @@ def overview_tables(rows: Rows) -> list[Table]:
         made["正式的代码"] = om.final(asked, rows.read(FINAL))
     if rows.exists(WALK):
         made["真的走一遍"] = om.walk(rows.read(WALK), rows.arm(2, "on"))
+    if rows.exists(PICK):
+        made["挑没挑对文件"] = om.picked(rows.read(PICK), rows.notes("p5/pick.run.json"))
     if rows.exists(AGAIN):
         before, after = both_rounds(rows)
         made["注入"] = again.summary_table(before, after)
@@ -667,7 +670,7 @@ def check_after(repo: Path) -> list[str]:
             problems.append(
                 f"{STEP}：在 test 上查过影响以后改过，README 里说分数仍然适用的那一句不再成立"
             )
-    for name in (FINAL, WALK, AGAIN):
+    for name in (FINAL, WALK, AGAIN, PICK):
         if rows.exists(name):
             notes = rows.notes(name.replace(".jsonl", ".run.json"))
             if notes["rows_sha256"] != digest((rows.folder / name).read_bytes()):
@@ -1000,7 +1003,9 @@ def check_definition(repo: Path) -> list[str]:
         if rows.exists(f"p4/{name}.jsonl")
     ]
     runs += [
-        name.removesuffix(".jsonl") for name in (OVERVIEW, FINAL, WALK, AGAIN) if rows.exists(name)
+        name.removesuffix(".jsonl")
+        for name in (OVERVIEW, FINAL, WALK, AGAIN, PICK)
+        if rows.exists(name)
     ]
     if rows.exists(TEST_ROUTE) and rows.notes(TEST_ROUTE)["metrics_sha256"] not in known:
         problems.append("eval/METRICS.md：查 test 影响的时候用的几节被改过")

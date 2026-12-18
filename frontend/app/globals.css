@@ -1,14 +1,42 @@
+/*
+ * The one colour that means something here is that of a marker pen: the number of a source in an
+ * answer has it, and so does the same place in the original.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --muted: #5f6368;
+  color-scheme: light dark;
+  --ground: #eceff3;
+  --paper: #ffffff;
+  --ink: #1a2330;
+  --soft: #566273;
+  --line: #d3dae2;
+  --accent: #1c4c8c;
+  --on-accent: #ffffff;
+  --tint: #e6edf7;
+  --marker: #ffe26a;
+  --on-marker: #3a2f00;
+  --bad: #9c2424;
+  --bad-tint: #fcecec;
+  --note: #6a4e00;
+  --note-tint: #fff6d8;
+  --radius: 8px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    --muted: #a0a0a0;
+    --ground: #12171d;
+    --paper: #1b222a;
+    --ink: #e6ebf1;
+    --soft: #a3afbd;
+    --line: #35404c;
+    --accent: #8db8f2;
+    --on-accent: #0e1a29;
+    --tint: #24303e;
+    --marker: #e8c63f;
+    --on-marker: #2a2200;
+    --bad: #f3a3a3;
+    --bad-tint: #3a2124;
+    --note: #ecd58a;
+    --note-tint: #332b14;
   }
 }
 
@@ -20,13 +48,13 @@
 
 html,
 body {
-  max-width: 100vw;
-  overflow-x: hidden;
+  height: 100%;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
+  color: var(--ink);
+  background: var(--ground);
+  /* Fonts of the system only. Nothing is loaded from anywhere. */
   font-family:
     system-ui,
     -apple-system,
@@ -36,17 +64,649 @@ body {
     "Microsoft YaHei",
     "Noto Sans CJK SC",
     sans-serif;
+  font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
-.placeholder {
-  max-width: 40rem;
-  margin: 20vh auto 0;
-  padding: 0 1rem;
+h1,
+h2,
+h3 {
+  font-size: 1rem;
+  font-weight: 650;
+  text-wrap: balance;
 }
 
-.placeholder p {
-  margin-top: 0.5rem;
-  color: var(--muted);
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+a.main {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+}
+button:hover:not(:disabled) {
+  border-color: var(--soft);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button.main,
+a.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+button.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--paper);
+}
+button.quiet {
+  min-height: 32px;
+  padding: 2px 8px;
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+}
+button.quiet:hover:not(:disabled) {
+  background: var(--tint);
+}
+button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.wide {
+  width: 100%;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input:not([type="radio"], [type="checkbox"]),
+select,
+textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--soft);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+/* --- Small pieces --- */
+
+.soft {
+  color: var(--soft);
+}
+.small {
+  font-size: 13px;
+}
+.block {
+  display: block;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.row.end {
+  justify-content: flex-end;
+}
+/* For those who listen to the page instead of looking at it. */
+.hide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* What only makes sense with a mouse and a real keyboard. */
+@media (pointer: coarse) {
+  .mouse {
+    display: none;
+  }
+}
+/* For the keyboard: past all the buttons of the files. Only seen once it is reached. */
+.skip {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  z-index: 2;
+  translate: -50% 0;
+}
+.skip:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Words of somebody else: line breaks as they were written, nothing can push the page apart. */
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+.name {
+  font-weight: 600;
+}
+.bad,
+.note {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+}
+.bad {
+  color: var(--bad);
+  background: var(--bad-tint);
+}
+.note {
+  color: var(--note);
+  background: var(--note-tint);
+}
+span.bad {
+  padding: 2px 8px;
+}
+.spin {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 8px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  vertical-align: -0.1em;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 6s;
+  }
+}
+
+/* --- At the door --- */
+
+.door {
+  max-width: 25rem;
+  margin: 0 auto;
+  padding: 14vh 16px 32px;
+}
+.door h1 {
+  font-size: 1.75rem;
+}
+.door > p {
+  margin-bottom: 20px;
+  text-wrap: balance;
+}
+.card {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.card .main {
+  margin-top: 8px;
+}
+.card label {
+  font-weight: 600;
+}
+
+/* --- The three columns --- */
+
+.frame {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+.frame > header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.frame > header h1 {
+  font-size: 1.1rem;
+}
+.frame > header select {
+  width: auto;
+  max-width: 16rem;
+  min-height: 36px;
+  padding: 4px 8px;
+}
+.who {
+  margin-left: auto;
+  min-width: 0;
+}
+.bar {
+  margin: 8px 16px 0;
+}
+.desk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 19rem minmax(0, 1fr);
+  /* As high as the window: each column scrolls for itself. */
+  grid-template-rows: minmax(0, 1fr);
+}
+.desk.reading {
+  grid-template-columns: 17rem minmax(0, 1fr) minmax(0, 1.15fr);
+}
+.tabs {
+  display: none;
+}
+
+/* `relative`, here and below: text that is only read aloud stays inside what is scrolled. */
+.files {
+  position: relative;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-right: 1px solid var(--line);
+  background: var(--paper);
+}
+.files.over {
+  outline: 3px dashed var(--accent);
+  outline-offset: -8px;
+}
+.list {
+  list-style: none;
+}
+.list li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.list .name {
+  display: block;
+  line-height: 1.4;
+}
+.list .row {
+  gap: 0;
+  margin: 2px 0 0 -8px;
+}
+.list .failed > p {
+  color: var(--bad);
+}
+.list progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+
+.ask {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.turns {
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 24px 8px;
+}
+.turns > * {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+.empty {
+  padding-top: 14vh;
+  text-align: center;
+}
+.empty h2 {
+  margin-bottom: 8px;
+  font-size: 1.4rem;
+}
+.turn {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.turn > div[aria-live] {
+  display: grid;
+  gap: 12px;
+}
+.question {
+  text-wrap: pretty;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+.answer {
+  font-size: 16px;
+  line-height: 1.75;
+}
+.answer.none {
+  color: var(--soft);
+}
+.scope {
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+  color: var(--soft);
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+  list-style: none;
+}
+
+.sources h3 {
+  margin-bottom: 4px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.sources ol {
+  list-style: none;
+}
+.sources li {
+  padding: 6px 0;
+}
+.source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+.source:hover,
+.source[aria-current] {
+  background: var(--tint);
+}
+.source[aria-current] {
+  border-color: var(--accent);
+}
+.mark {
+  flex: none;
+  min-width: 1.6em;
+  padding: 0 0.35em;
+  border-radius: 3px;
+  background: var(--marker);
+  color: var(--on-marker);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-left: 32px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.excerpt .heading {
+  font-weight: 600;
+}
+.excerpt .heading::after {
+  content: "　";
+}
+.generated {
+  margin: 4px 0 0 32px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  color: var(--note);
+  background: var(--note-tint);
+  font-size: 13px;
+}
+.generated summary {
+  cursor: pointer;
+}
+
+.feedback {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.feedback .row {
+  margin-left: -8px;
+}
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  border: 0;
+}
+legend {
+  margin-bottom: 4px;
+}
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.composer {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 12px 24px 16px;
+}
+.composer textarea {
+  resize: vertical;
+  max-height: 40vh;
+}
+.composer .row {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.composer .main {
+  flex: none;
+}
+
+.viewer {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--ground);
+}
+.viewer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px 6px;
+}
+.viewer-head button {
+  flex: none;
+}
+.viewer-head h2:focus-visible {
+  outline-offset: 4px;
+}
+.tools {
+  padding: 0 16px 8px;
+}
+.tools .row {
+  padding: 0;
+}
+.tools.between {
+  justify-content: space-between;
+}
+.tools input {
+  display: inline-block;
+  width: 4.5em !important;
+  min-height: 36px;
+  padding: 4px 8px;
+}
+.pages {
+  position: relative; /* the pages are measured from here */
+  flex: 1;
+  overflow: auto;
+  padding: 8px 16px 24px;
+}
+.page-holder {
+  margin-bottom: 16px;
+}
+.page-holder .note {
+  margin-bottom: 6px;
+}
+.page {
+  position: relative;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+.page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.page > .bad {
+  position: absolute;
+  inset: 16px 16px auto;
+}
+/* Paper stays white in the dark, so the marker does not change either. */
+.highlight {
+  position: absolute;
+  background: #ffe26a;
+  mix-blend-mode: multiply;
+  outline: 2px solid #d9a800;
+  outline-offset: 2px;
+}
+
+dialog {
+  width: min(28rem, calc(100vw - 32px));
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--paper);
+}
+dialog::backdrop {
+  background: rgb(10 16 24 / 0.5);
+}
+dialog > * + * {
+  margin-top: 12px;
+}
+
+/* --- Not enough room for three columns: the original covers the rest --- */
+
+@media (max-width: 1099px) {
+  .desk.reading {
+    grid-template-columns: 19rem minmax(0, 1fr);
+  }
+  .viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    border: 0;
+  }
+  /* Out of reach for the keyboard too, but it keeps its place. */
+  .desk.reading > :not(.viewer) {
+    visibility: hidden;
+  }
+}
+
+/* --- A phone: one thing at a time --- */
+
+@media (max-width: 767px) {
+  .desk,
+  .desk.reading {
+    display: flex;
+    flex-direction: column;
+  }
+  .frame > header {
+    gap: 8px;
+    padding: 6px 12px;
+  }
+  .who {
+    flex: 1;
+    overflow: hidden;
+    text-align: right;
+  }
+  .who .plain {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .tabs button {
+    flex: 1;
+    min-height: 40px;
+  }
+  .files,
+  .ask {
+    flex: 1;
+    min-height: 0;
+    border: 0;
+  }
+  .show-ask > .files,
+  .show-files > .ask {
+    display: none;
+  }
+  .turns {
+    padding: 12px 12px 4px;
+  }
+  .turn {
+    margin-bottom: 16px;
+    padding: 14px;
+  }
+  .empty {
+    padding-top: 8vh;
+  }
+  .composer {
+    padding: 8px 12px 12px;
+  }
+  .pages {
+    padding: 8px 8px 24px;
+  }
+  /* Fingers need more room than a mouse, and iOS zooms in on smaller letters. */
+  button,
+  button.quiet {
+    min-height: 40px;
+  }
+  input:not([type="radio"], [type="checkbox"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

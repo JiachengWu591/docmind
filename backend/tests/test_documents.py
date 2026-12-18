@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi import FastAPI
+from httpx2 import Response
 from pgvector import SparseVector
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -307,3 +308,60 @@ def test_checksum_is_of_the_content(new_person: NewPerson, in_session: InSession
     add(person, person.personal_space)
     stored = in_session(lambda s: s.scalar(select(Document.sha256)))
     assert stored == hashlib.sha256(make_image()).hexdigest()
+
+
+# --- The PDF to look at ---------------------------------------------------------------------------
+
+
+def pdf_of(person: Person, space_id: str, document_id: str, **headers: str) -> Response:
+    path = f"/spaces/{space_id}/documents/{document_id}/pdf"
+    return person.client.get(path, headers=headers)
+
+
+def test_the_pdf_that_the_regions_refer_to(
+    app: FastAPI, new_person: NewPerson, in_session: InSession
+) -> None:
+    me = new_person()
+    content = make_pdf(Page(), Page())
+    uploaded = me.upload(me.personal_space, content, "text.pdf").json()["id"]
+    response = pdf_of(me, me.personal_space, uploaded)
+    assert (response.status_code, response.content) == (200, content), "at once, it is a PDF"
+
+    # Of a picture only once it has been converted.
+    picture = add(me, me.personal_space)
+    waiting = pdf_of(me, me.personal_space, picture)
+    assert (waiting.status_code, waiting.json()) == (409, {"detail": "PDF_NOT_READY"})
+    in_session(lambda s: ingest_by_hand(s, picture, app.state.storage))
+    assert pdf_of(me, me.personal_space, picture).content == b"converted"
+
+
+def test_an_uploaded_file_is_never_a_page_of_this_site(new_person: NewPerson) -> None:
+    """Somebody made it. It must not run or be shown as if it were ours, nor stay behind."""
+    me = new_person()
+    name = 'x"; filename="evil.html'
+    uploaded = me.upload(me.personal_space, make_pdf(), name).json()["id"]
+    headers = pdf_of(me, me.personal_space, uploaded).headers
+    assert headers["content-type"] == "application/pdf"
+    assert headers["content-disposition"] == "attachment"
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert headers["cache-control"] == "no-store"
+
+
+def test_a_part_of_the_pdf(new_person: NewPerson) -> None:
+    """pdf.js reads the pages it needs, not the whole file."""
+    me = new_person()
+    content = make_pdf()
+    uploaded = me.upload(me.personal_space, content, "text.pdf").json()["id"]
+    response = pdf_of(me, me.personal_space, uploaded, Range="bytes=5-14")
+    assert (response.status_code, response.content) == (206, content[5:15])
+    assert response.headers["content-range"] == f"bytes 5-14/{len(content)}"
+
+
+def test_a_deleted_document_has_no_pdf(new_person: NewPerson) -> None:
+    me = new_person()
+    uploaded = me.upload(me.personal_space, make_pdf(), "text.pdf").json()["id"]
+    path = f"/spaces/{me.personal_space}/documents/{uploaded}"
+    assert me.client.delete(path).status_code == 204
+    response = pdf_of(me, me.personal_space, uploaded)
+    assert (response.status_code, response.json()) == (404, {"detail": "DOCUMENT_NOT_FOUND"})

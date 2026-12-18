@@ -1,8 +1,9 @@
-"""Account administration, run on the server: python -m app.cli <command> --email ADDRESS
+"""Administration, run where docmind runs: python -m app.cli <command>
 
-create-user [--admin] [--password-stdin]   create an account, and its personal space
-reset-link                                 print a one-time link to set a new password
-logout                                     end every login of the account
+create-user --email ADDRESS [--admin] [--password-stdin]   create an account and its own space
+reset-link --email ADDRESS                                 print a one-time link for a new password
+logout --email ADDRESS                                     end every login of the account
+feedback                                                   what people said about answers
 """
 
 import argparse
@@ -18,10 +19,12 @@ from fastapi_users.exceptions import (
     UserNotExists,
 )
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.auth import RESET_LINK_LIFETIME, UserCreate, UserManager, revoke_sessions
 from app.config import Settings, origin_of
+from app.models import Feedback, FeedbackReason
 
 
 class CommandError(Exception):
@@ -64,6 +67,36 @@ async def logout(manager: UserManager, email: str) -> str:
     return f"已让 {await revoke_sessions(manager.session, user.id)} 处登录失效"
 
 
+REASONS = {
+    FeedbackReason.WRONG: "答错了",
+    FeedbackReason.INCOMPLETE: "没答全",
+    FeedbackReason.BAD_SOURCE: "出处不对",
+    FeedbackReason.MISSED: "资料里有，却说没有",
+    FeedbackReason.OTHER: "其他",
+}
+
+
+async def feedback(session: AsyncSession) -> str:
+    """How many of each, and the questions that people allowed to be read. Not who it was."""
+    rows = (await session.scalars(select(Feedback).order_by(Feedback.updated_at))).all()
+    useful = sum(row.useful for row in rows)
+    lines = [f"有用 {useful} 次，没用 {len(rows) - useful} 次"]
+    for reason, name in REASONS.items():
+        if count := sum(row.reason is reason for row in rows):
+            lines.append(f"  {name}：{count}")
+    for row in rows:
+        if row.question is not None:
+            said = (
+                "有用" if row.useful else REASONS.get(row.reason, "没用") if row.reason else "没用"
+            )
+            # A question may have several lines, or characters that move the cursor.
+            question = " ".join(
+                "".join(c if c.isprintable() else " " for c in row.question).split()
+            )
+            lines.append(f"{row.updated_at:%Y-%m-%d}  {said}  {question}")
+    return "\n".join(lines)
+
+
 def read_password(from_stdin: bool) -> str:
     if from_stdin:
         return sys.stdin.readline().rstrip("\r\n")
@@ -83,6 +116,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> str:
                     return await create_user(manager, args.email, args.password, args.admin)
                 case "reset-link":
                     return await reset_link(manager, args.email, settings.public_url)
+                case "feedback":
+                    return await feedback(session)
                 case _:
                     return await logout(manager, args.email)
     finally:
@@ -102,6 +137,7 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
     create.add_argument("--password-stdin", action="store_true")
     for command in (create, commands.add_parser("reset-link"), commands.add_parser("logout")):
         command.add_argument("--email", required=True)
+    commands.add_parser("feedback")
     args = parser.parse_args(argv)
     try:
         if args.command == "create-user":

@@ -16,15 +16,16 @@ from fastapi import APIRouter, FastAPI, WebSocket
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 
 from app.auth import COOKIE_NAME
 from app.main import create_app
-from app.models import User, UserSession
+from app.models import Feedback, FileKind, User, UserSession
+from app.storage import Storage
 from tests.conftest import PUBLIC_URL, InSession, NewPerson, Person, make_settings, new_client
 from tests.fake_llm import FakeLlm
 from tests.fake_models import FakeModels
-from tests.files import make_image
+from tests.files import make_image, make_pdf
 from tests.test_search import MINE, QUESTION, add_document
 
 # Work without login.
@@ -182,7 +183,12 @@ COMPLETE: dict[tuple[str, str], tuple[Callable[[Group], dict[str, Any]], int]] =
     ),
     ("GET", "/spaces/{space_id}/documents/{document_id}"): (lambda _: {}, 200),
     ("DELETE", "/spaces/{space_id}/documents/{document_id}"): (lambda _: {}, 204),
+    ("GET", "/spaces/{space_id}/documents/{document_id}/pdf"): (lambda _: {}, 200),
     ("POST", "/spaces/{space_id}/questions"): (lambda _: {"json": {"question": QUESTION}}, 200),
+    ("PUT", "/spaces/{space_id}/feedback/{answer_id}"): (
+        lambda _: {"json": {"useful": False, "share_question": True, "question": QUESTION}},
+        204,
+    ),
 }
 
 
@@ -193,6 +199,10 @@ def group(app: FastAPI, new_person: NewPerson, in_session: InSession) -> Iterato
     admin = new_person(admin=True)
     space_id = owner.create_group(member, former, logged_out, expired, inactive)
     document_id = add_document(in_session, space_id, MINE)
+    storage: Storage = app.state.storage
+    file = storage.original(document_id, FileKind.PDF)
+    file.parent.mkdir()
+    file.write_bytes(make_pdf())
 
     # Was in the group and left. The next three still are in it, but their login no longer counts.
     path = f"/spaces/{space_id}/members/{former.id}"
@@ -233,7 +243,7 @@ def test_every_route_in_a_space_has_a_complete_request() -> None:
 
 @pytest.mark.parametrize(("method", "path"), IN_A_SPACE)
 def test_only_who_asks_makes_the_difference(
-    app: FastAPI, group: Group, method: str, path: str
+    app: FastAPI, group: Group, in_session: InSession, method: str, path: str
 ) -> None:
     before = group.state()
     for who, (client, status) in group.outsiders.items():
@@ -243,6 +253,7 @@ def test_only_who_asks_makes_the_difference(
         assert COOKIE_NAME not in response.headers.get("set-cookie", ""), who
     assert group.state() == before
     assert app.state.models.embedded == [] and app.state.llm.asked == []
+    assert in_session(lambda s: s.scalar(select(func.count()).select_from(Feedback))) == 0
 
     worked = group.send(group.owner.client, method, path)
     assert worked.status_code == COMPLETE[method, path][1], worked.text

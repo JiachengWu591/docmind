@@ -1,0 +1,21 @@
+{
+ "finished": "2026-12-18T08:55:34+00:00",
+ "metrics_sha256": "52384632e01691a6e8c20696fb850fddaa9d1db33ca9f6fa83d9cb83db8652bc",
+ "rows_sha256": "a98f87b489ccf4cd321e9c1d4a65fac5538d56a57318c7ead3ef24c3f7382af9",
+ "code": {
+  "answer/pick.py": "acf84174f9cea23b86588c3d14c732b6788c86325bf36ab6ec3abb3837bc5a1e",
+  "answer/whole.py": "7d25bed63e17f2467f16c4bc248507b59ef86dcb3d6786d97cc1aa2c5bdf7a09"
+ },
+ "versions": [
+  "73542ed2c8053d571c85d712aa4ac397"
+ ],
+ "cost": "0.049338",
+ "kept_replies": {
+  "named after asked": 2,
+  "named after right": 34,
+  "named before asked": 2,
+  "named before right": 34,
+  "which after asked": 12,
+  "which before asked": 12
+ }
+}

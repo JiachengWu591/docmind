@@ -59,6 +59,7 @@ def test_login_cookie(app: FastAPI, new_person: NewPerson) -> None:
         "id": str(person.id),
         "email": person.email,
         "is_admin": False,
+        "max_upload_mb": 1,
     }
 
 

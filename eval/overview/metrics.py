@@ -331,3 +331,45 @@ def walk(rows: Sequence[Row], earlier: Sequence[Row] = ()) -> list[str]:
         cells = [f"{value:.2f}" for value in (middle(times), p95(times), max(times))]
         table.append(line("同样的普通问题，P3 时", len(times), "—", *cells))
     return table
+
+
+def picked(rows: Sequence[Row], notes: Row) -> list[str]:
+    """Section 20: which file was taken, before and after the check against the question."""
+    table = [
+        line("", "次数", "挑对：修之前 / 之后", "反问", "挑错", "没认出来"),
+        "|---|---|---|---|---|---|",
+    ]
+    ways = {"full": "5 份文件，写了完整的文件名", "part": "5 份文件，只写一部分或换个说法"}
+
+    def both(part: Sequence[Row], word: str) -> str:
+        return " / ".join(
+            str(sum(row[when] == word for row in part)) for when in ("before", "after")
+        )
+
+    for way, name in ways.items():
+        part = [row for row in rows if row["way"] == way]
+        table.append(
+            line(name, len(part), *(both(part, w) for w in ("right", "asked", "wrong", "missed")))
+        )
+    part = [row for row in rows if row["place"] == 0]
+    table.append(
+        line(
+            "其中排在第一的",
+            len(part),
+            *(both(part, w) for w in ("right", "asked", "wrong", "missed")),
+        )
+    )
+    old = notes["kept_replies"]
+
+    def kept(group: str, word: str) -> str:
+        return " / ".join(str(old.get(f"{group} {when} {word}", 0)) for when in ("before", "after"))
+
+    for group, name in {
+        "named": "28 份文件，第 18、19 节指出了是哪一份的",
+        "which": "28 份文件，没说是哪一份的",
+    }.items():
+        number = sum(count for key, count in old.items() if key.startswith(f"{group} after"))
+        table.append(
+            line(name, number, *(kept(group, w) for w in ("right", "asked", "wrong", "missed")))
+        )
+    return table

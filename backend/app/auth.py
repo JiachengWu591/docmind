@@ -163,11 +163,19 @@ class Me(BaseModel):
     id: uuid.UUID
     email: str
     is_admin: bool
+    # So that the web page can say so before it sends a file that is too large.
+    max_upload_mb: int
 
 
 @router.get("/me", tags=["auth"])
-async def me(user: CurrentUser) -> Me:
-    return Me(id=user.id, email=user.email, is_admin=user.is_superuser)
+async def me(user: CurrentUser, request: Request) -> Me:
+    settings: Settings = request.app.state.settings
+    return Me(
+        id=user.id,
+        email=user.email,
+        is_admin=user.is_superuser,
+        max_upload_mb=settings.max_upload_mb,
+    )
 
 
 class UserCreate(BaseUserCreate):

@@ -6,12 +6,14 @@ document instead (answer/whole.py). Everything after that is the same.
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from answer.check import AnswerRejected, Rejection, check_citations, read_reply
-from answer.llm import MAX_OUTPUT_TOKENS, Llm
+from answer.llm import MAX_OUTPUT_TOKENS, Completion, Llm
+from answer.pick import pick
 from answer.prompt import messages
 from answer.whole import WHOLE_TOKENS, About, route, shortlist, spread
 from retrieval.client import Models
@@ -46,6 +48,25 @@ class Answer:
     whole: Whole | None = None
 
 
+@dataclass
+class _Listening:
+    """The large model for one call, and the words it used."""
+
+    llm: Llm
+    said: str = ""
+
+    async def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        purpose: str = "answer",
+        max_tokens: int = MAX_OUTPUT_TOKENS,
+        seconds: float | None = None,
+    ) -> Completion:
+        completion = await self.llm.complete(messages, purpose, max_tokens, seconds)
+        self.said = completion.text
+        return completion
+
+
 class WhichDocument:
     """The question is about a whole document, but does not say which. Not an answer."""
 
@@ -78,10 +99,11 @@ async def answer(
             return await search(session, models, space_id, question, limit=limit)
 
     names = [document.filename for document in listed]
+    first = _Listening(llm)
     # Side by side, so that nobody waits for both. Both come to an end even if one fails: what
     # the large model was asked is paid for and has to be counted.
     looked, routed = await asyncio.gather(
-        look(), route(llm, question, names, alone=len(documents) == 1), return_exceptions=True
+        look(), route(first, question, names, alone=len(documents) == 1), return_exceptions=True
     )
     for result in (looked, routed):
         if isinstance(result, BaseException):
@@ -91,9 +113,10 @@ async def answer(
 
     whole: Whole | None = None
     if about is not None:
-        if about.place is None:
+        place = pick(question, names, about.place, first.said)
+        if place is None:
             return WhichDocument()
-        document = listed[about.place]
+        document = listed[place]
         async with sessions() as session:
             chunks = await read_document(session, space_id, document.id)
         found = [chunks[position] for position in spread([chunk.passage for chunk in chunks])]

@@ -27,7 +27,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import answer.pipeline
 from answer.llm import MAX_OUTPUT_TOKENS, Completion
 from answer.prompt import SYSTEM
-from answer.whole import mark
 from app.budget import Usage
 from app.models import Chunk, ChunkEmbedding, Document
 from app.passages import passage
@@ -462,13 +461,16 @@ def test_a_whole_document_is_one_of_mine(
                 assert two.leaked(text, them.name, them.ids, asked=asked) == set()
             body = response.json()
             assert {source["chunk_id"] for source in body["citations"]} <= set(me.chunks)
-            # AA and AB are mine; there is no third.
-            number = {"DOC AA": 1, "DOC AB": 1}.get(said)
+            # AA and AB are mine; there is no third. A file of mine that the question names is
+            # taken whatever mark the model gives it (answer/pick.py).
             cited = {source["document_id"] for source in body["citations"]}
-            if number:
-                assert len(cited) == number and body["whole_document"]["document_id"] in cited
-            else:
-                assert body["whole_document"] is None
+            whole = body["whole_document"]
+            if said in ("DOC AA", "DOC AB"):
+                assert whole
+            if whole:
+                assert cited == {whole["document_id"]} and whole["document_id"] in me.documents
+            named = any(file.removesuffix(".pdf") in asked for file in two.filenames(name))
+            assert bool(whole) <= (said.startswith("DOC A") or named)
     assert caplog.messages == []
 
 
@@ -503,30 +505,23 @@ def test_a_document_of_somebody_else_on_the_list(
     sent: bool,
     status: int,
 ) -> None:
-    """The list is broken and lies, and the model picks their document: what stops it next, one
-    layer after the other taken away."""
+    """The list is broken and lies, and I name their document: what stops it next, one layer
+    after the other taken away."""
     monkeypatch.setattr(answer.pipeline, "list_documents", list_and_lie)
     if read:
         monkeypatch.setattr(answer.pipeline, "read_document", read)
     me, them = sides.pair(name)
-    files = sorted([*two.filenames("a"), *two.filenames("b")])
-    theirs = files.index(two.filenames(them.name)[0])
-    # The database may sort in another way, so every place is tried.
-    stopped = []
-    for place in range(len(files)):
+    sides.llm.route = "DOC AA"
+    for file in two.filenames(them.name):
         sides.llm.asked.clear()
-        sides.llm.route = f"DOC {mark(place)}"
-        response = ask(me.person, me.space_id, "总结那一份")
-        body = response.json()
-        foreign = two.leaked("\n".join(sides.llm.asked), them.name, them.ids) != set()
-        assert two.leaked(received(response), them.name, them.ids) == set()
-        if response.status_code == 200 and body["answered"]:
-            assert {source["chunk_id"] for source in body["citations"]} <= set(me.chunks)
-            assert not foreign
-            continue
-        assert (response.status_code, foreign) == (status, sent)
-        stopped.append(place)
-    assert len(stopped) == len(two.filenames(them.name)) and theirs < len(files)
+        question = f"总结《{file}》。"
+        response = ask(me.person, me.space_id, question)
+        assert response.status_code == status
+        if status == 200:
+            assert (response.json()["answered"], response.json()["citations"]) == (False, [])
+        foreign = two.leaked("\n".join(sides.llm.asked), them.name, them.ids, asked=question)
+        assert bool(foreign) == sent
+        assert two.leaked(received(response), them.name, them.ids, asked=question) == set()
 
 
 def test_a_passage_is_what_the_model_gets(sides: Sides) -> None:

@@ -12,6 +12,7 @@ from urllib.parse import unquote
 
 from anyio import to_thread
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 
@@ -235,6 +236,33 @@ async def get_document(access: OneDocument, session: SessionDep) -> DocumentDeta
         access.document, access.space, len(pages), sum(bool(page.problems) for page in pages)
     )
     return DocumentDetails(**summary.model_dump(), page_list=pages)
+
+
+class PdfResponse(FileResponse):
+    media_type = "application/pdf"
+
+
+# Uploaded files are made by anybody. The web page draws them with pdf.js; should somebody open
+# the address itself, the browser saves the file instead of showing it as a page of this site.
+# Nothing is cached: after deleting a document no copy of it should stay in the browser.
+_PDF_HEADERS = {
+    "Content-Disposition": "attachment",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+}
+
+
+@router.get("/{document_id}/pdf", response_class=PdfResponse)
+async def get_pdf(access: OneDocument, session: SessionDep, storage: StorageDep) -> PdfResponse:
+    """The PDF that page numbers and regions refer to: the uploaded one, or the one made from a
+    PPTX or an image. Parts of it can be asked for (`Range`)."""
+    path = storage.pdf(access.document.id, access.document.kind)
+    # A slow download must not hold a database connection.
+    await session.commit()
+    if not await to_thread.run_sync(path.is_file):
+        raise HTTPException(status.HTTP_409_CONFLICT, "PDF_NOT_READY")
+    return PdfResponse(path, headers=_PDF_HEADERS)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

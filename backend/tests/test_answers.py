@@ -73,7 +73,7 @@ def test_an_answer_names_its_sources(
     assert response.status_code == 200, response.text
     body = response.json()
     [source] = body["citations"]
-    assert uuid.UUID(source.pop("chunk_id"))
+    assert uuid.UUID(source.pop("chunk_id")) and uuid.UUID(body.pop("answer_id"))
     assert body | {"citations": [source]} == {
         "answered": True,
         "which_document": False,

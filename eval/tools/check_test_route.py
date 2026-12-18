@@ -59,13 +59,37 @@ class Counting:
         return done
 
 
+async def only_names(sessions: Any) -> list[Any]:
+    """The 28 documents as the application lists them, in the order the database sorts names.
+    There is nothing in them."""
+    from app.models import Document, Space
+    from retrieval.search import list_documents
+
+    space = uuid.uuid4()
+    async with sessions.begin() as session:
+        session.add(Space(id=space, name="names"))
+        await session.flush()
+        session.add_all(
+            Document(
+                id=document_id(record["id"]),
+                space_id=space,
+                filename=Path(record["file"]).name,
+                kind="pdf",
+                size_bytes=0,
+                sha256=record["sha256"],
+                status="done",
+            )
+            for record in read_jsonl(SET / "docs.jsonl")
+        )
+    async with sessions() as session:
+        return list(await list_documents(session, space))
+
+
 async def run(release: str) -> None:
     from answer.llm import ChatService
     from answer.whole import route, shortlist
-    from app.models import Document, Space
     from app.providers import DEEPSEEK
     from compare_describers import Keys
-    from retrieval.search import list_documents
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
     done = {row["id"]: row for row in read_jsonl(JOURNAL)} if JOURNAL.exists() else {}
@@ -77,24 +101,7 @@ async def run(release: str) -> None:
     key = Keys().docmind_deepseek_api_key.get_secret_value()
     async with database(TEST_SERVER) as engine:
         sessions = async_sessionmaker(engine, expire_on_commit=False)
-        space = uuid.uuid4()
-        async with sessions.begin() as session:
-            session.add(Space(id=space, name="names"))
-            await session.flush()
-            session.add_all(
-                Document(
-                    id=document_id(record["id"]),
-                    space_id=space,
-                    filename=Path(record["file"]).name,
-                    kind="pdf",
-                    size_bytes=0,
-                    sha256=record["sha256"],
-                    status="done",
-                )
-                for record in read_jsonl(SET / "docs.jsonl")
-            )
-        async with sessions() as session:
-            documents = await list_documents(session, space)
+        documents = await only_names(sessions)
         chat, purse = ChatService(DEEPSEEK, key, sessions), Purse.final()
         turns = asyncio.Semaphore(AT_ONCE)
 
