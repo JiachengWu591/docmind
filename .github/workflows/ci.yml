@@ -109,7 +109,15 @@ jobs:
           echo ci-only-password | docker compose exec -T backend \
             python -m app.cli create-user --email ci@example.com --password-stdin
           SMOKE_PASSWORD=ci-only-password python3 scripts/smoke_upload.py \
-            ci@example.com backend/tests/data/slides.pptx
+            ci@example.com backend/tests/data/slides.pptx --keep
+      - name: Back up, lose everything, restore
+        run: |
+          docker compose run --rm backup
+          docker compose down --volumes
+          docker compose run --rm restore "$(basename backups/docmind-*.tar)"
+          docker compose up -d --wait
+          SMOKE_PASSWORD=ci-only-password python3 scripts/smoke_upload.py \
+            ci@example.com backend/tests/data/slides.pptx --there
       - name: Parser, LibreOffice, fonts and bge-m3 inside the worker's image
         run: >-
           docker compose run --rm --no-deps --user root

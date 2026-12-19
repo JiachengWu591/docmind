@@ -1,9 +1,12 @@
 """Download the local models listed in scripts/models.json and verify them.
 
-Files come from ModelScope, which is much faster than Hugging Face from mainland China
-(outside it, e.g. in CI, use --hugging-face), and every large file is checked against the sha256 Hugging Face publishes for it
-(recorded in models.json together with the Hugging Face revision). A file whose hash
-does not match is deleted and the script exits with an error.
+scripts/setup.py does this for a new installation. By hand only for models that are kept in some
+other folder, or for those that docmind itself does not need.
+
+Files come from ModelScope, which is much faster than Hugging Face from mainland China (outside
+it, e.g. in CI, use --hugging-face), and every large file is checked against the sha256 Hugging
+Face publishes for it (recorded in models.json together with the Hugging Face revision). A file
+whose hash does not match is deleted and the script exits with an error.
 
 Usage:
     python scripts/download_models.py E:/models            # all models
@@ -69,8 +72,8 @@ def download(url: str, dest: Path, size: int) -> None:
     part.replace(dest)
 
 
-def main() -> None:
-    args = sys.argv[1:]
+def main(args: list[str] | None = None) -> None:
+    args = sys.argv[1:] if args is None else args
     dash_dirs = "--dash-dirs" in args
     source = HUGGING_FACE if "--hugging-face" in args else MODELSCOPE
     args = [a for a in args if a not in ("--dash-dirs", "--hugging-face")]

@@ -382,6 +382,37 @@ class KnownDevice(Base):
     )
 
 
+class Outcome(enum.StrEnum):
+    """What became of a question. The first three are answers to whoever asked."""
+
+    ANSWERED = "answered"
+    NOT_IN_DOCUMENTS = "not_in_documents"
+    WHICH_DOCUMENT = "which_document"  # asked back
+    # Then what the API says instead, see app/questions.py.
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
+    SEARCH_UNAVAILABLE = "SEARCH_UNAVAILABLE"
+    NO_ANSWER = "NO_ANSWER"
+    ANSWER_REJECTED = "ANSWER_REJECTED"
+    INTERNAL = "INTERNAL"
+    # Not asked at all: too many on that day.
+    DAILY_LIMIT = "DAILY_LIMIT"
+
+
+class AskedQuestion(Base):
+    """That a question was asked: what became of it, how long it took, what it cost. Not what it
+    was, nor who asked, where or at what time (app/daily.py)."""
+
+    __tablename__ = "asked_questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # In Beijing, like every day here.
+    day: Mapped[date] = mapped_column(index=True)
+    by_admin: Mapped[bool]
+    outcome: Mapped[Outcome] = mapped_column(text_enum(Outcome))
+    seconds: Mapped[float]
+    cost_cny: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+
+
 class QuestionDay(Base):
     """How many questions an account asked on a day. A number, nothing else (app/allowance.py)."""
 

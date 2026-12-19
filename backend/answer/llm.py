@@ -35,6 +35,9 @@ class Completion:
 class NoCompletion(Exception):
     """The service gave none. The message never contains the key, the question or an answer."""
 
+    # If it was paid for all the same.
+    usage: Usage | None = None
+
 
 class Llm(Protocol):
     async def complete(
@@ -99,7 +102,9 @@ class ChatService:
             choice = answer["choices"][0]
             text, reason = choice["message"]["content"], choice["finish_reason"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise NoCompletion(f"{self.service.model}: unexpected answer") from exc
+            problem = NoCompletion(f"{self.service.model}: unexpected answer")
+            problem.usage = usage
+            raise problem from exc
         version = str(answer.get("system_fingerprint") or "")
         return Completion(text if isinstance(text, str) else "", str(reason), usage, version)
 

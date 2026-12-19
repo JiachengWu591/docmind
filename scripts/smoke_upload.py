@@ -1,9 +1,11 @@
 """Log in to a running docmind, upload a file, and wait until the worker has read it.
 
-    SMOKE_PASSWORD=... python scripts/smoke_upload.py ADDRESS FILE
+    SMOKE_PASSWORD=... python scripts/smoke_upload.py ADDRESS FILE [--keep]
+    SMOKE_PASSWORD=... python scripts/smoke_upload.py ADDRESS FILE --there
 
-For CI and for a quick look after `docker compose up`. The document is deleted at the end.
-Standard library only.
+For CI and for a quick look after `docker compose up`. The document is deleted at the end, unless
+it is to be kept. --there uploads nothing: it looks whether the document is there and can be
+opened, after a restore for example. Standard library only.
 """
 
 from __future__ import annotations
@@ -34,12 +36,20 @@ def call(method: str, path: str, body: bytes | None = None, **headers: str) -> t
 
 
 def main() -> None:
-    email, file = sys.argv[1], Path(sys.argv[2])
+    email, file, *options = sys.argv[1], Path(sys.argv[2]), *sys.argv[3:]
     form = urllib.parse.urlencode({"username": email, "password": os.environ["SMOKE_PASSWORD"]})
     _, _, set_cookie = call("POST", "/auth/login", form.encode())
     cookie = set_cookie.split(";", 1)[0]
     spaces = json.loads(call("GET", "/spaces", Cookie=cookie)[1])
     documents = f"/spaces/{spaces[0]['id']}/documents"
+    if "--there" in options:
+        found = json.loads(call("GET", documents, Cookie=cookie)[1])
+        [document] = [one for one in found if one["filename"] == file.name]
+        pdf = call("GET", f"{documents}/{document['id']}/pdf", Cookie=cookie)[1]
+        if document["status"] != "done" or not pdf.startswith(b"%PDF-"):
+            raise SystemExit(f"{document['status']}, {len(pdf)} bytes")
+        print(f"still there: {document['pages']} pages, a PDF of {len(pdf)} bytes")
+        return
     name = urllib.parse.quote(file.name)
     uploaded = json.loads(
         call("POST", documents, file.read_bytes(), Cookie=cookie, X_Filename=name)[1]
@@ -58,7 +68,8 @@ def main() -> None:
         f"{document['status']} after {time.monotonic() - started:.0f} s:"
         f" {document['pages']} pages, failed pages {failed}, reason {document['failure']}"
     )
-    call("DELETE", path, Cookie=cookie)
+    if "--keep" not in options:
+        call("DELETE", path, Cookie=cookie)
     if document["status"] != "done" or failed:
         raise SystemExit(1)
 

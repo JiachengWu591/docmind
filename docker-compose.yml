@@ -1,6 +1,15 @@
-# docmind: every service in one stack. `docker compose up -d` starts it all.
-# Secrets come from .env, which is never committed; copy .env.example to .env first.
-# Model files are not in the images: see MODELS_DIR (560 MB) and BGE_DIR (2.3 GB) in .env.example.
+# docmind: every service in one stack. `docker compose up -d --wait` starts it all.
+# First, once: docker compose -f setup.yml run --rm setup. It makes .env, which is never committed,
+# and downloads the models, which are not in the images.
+#
+# Every port is bound to 127.0.0.1, so only this computer can open docmind. Do not change that to
+# let others in: README, "Letting others in", says how to do it and what it means.
+
+x-backend-build: &backend-build
+  context: ./backend
+  args:
+    PYPI_FILES: ${PYPI_FILES:-https://files.pythonhosted.org}
+    APT_MIRROR: ${APT_MIRROR:-deb.debian.org}
 
 services:
   db:
@@ -10,7 +19,7 @@ services:
     environment:
       POSTGRES_DB: docmind
       POSTGRES_USER: docmind
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?还没有设置好，先运行 docker compose -f setup.yml run --rm setup}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,15 +29,43 @@ services:
       retries: 12
     restart: unless-stopped
 
+  # Looks whether everything is there and says in words what is not: docker compose logs check
+  # Then it ends. Nothing else starts before it is satisfied (backend/app/preflight.py).
+  check:
+    build:
+      <<: *backend-build
+      target: api
+    command: ["python", "-m", "app.preflight"]
+    environment:
+      DATABASE_URL: postgresql://docmind@db:5432/docmind
+      PGPASSWORD: ${POSTGRES_PASSWORD-}
+      AUTH_SECRET: ${AUTH_SECRET-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
+      API_DOCS: ${API_DOCS:-false}
+      QUESTIONS_PER_DAY: ${QUESTIONS_PER_DAY:-100}
+      FIGURE_SERVICE: ${FIGURE_SERVICE:-}
+      DOCMIND_DEEPSEEK_API_KEY: ${DOCMIND_DEEPSEEK_API_KEY:-}
+      DOCMIND_DASHSCOPE_API_KEY: ${DOCMIND_DASHSCOPE_API_KEY:-}
+      LOW_MEMORY: ${LOW_MEMORY:-}
+    volumes:
+      - ./scripts/models.json:/models.json:ro
+      - ${BGE_DIR:-./models/BAAI}:/bge:ro
+      - ${MODELS_DIR:-./models/docling}:/models:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build:
-      context: ./backend
+      <<: *backend-build
       target: api
     environment:
       # The password goes in separately: inside a URL, characters like @ or / would break it.
       DATABASE_URL: postgresql://docmind@db:5432/docmind
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD-}
+      AUTH_SECRET: ${AUTH_SECRET:?还没有设置好，先运行 docker compose -f setup.yml run --rm setup}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
       EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
       API_DOCS: ${API_DOCS:-false}
@@ -39,10 +76,10 @@ services:
       - uploads:/data/uploads
     networks: [default, models]
     depends_on:
-      db:
-        condition: service_healthy
+      check:
+        condition: service_completed_successfully
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
@@ -53,7 +90,7 @@ services:
   # bge-m3, loaded once for everybody. Texts go in, numbers come out; it stores nothing.
   models:
     build:
-      context: ./backend
+      <<: *backend-build
       target: worker
     command: ["python", "-m", "retrieval.service"]
     volumes:
@@ -61,6 +98,9 @@ services:
     # It has no login. So it is only reachable from the services in this network, and has no way
     # out to the internet either.
     networks: [models]
+    depends_on:
+      check:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')"]
       interval: 5s
@@ -71,11 +111,11 @@ services:
   # Reads uploaded documents, one at a time.
   worker:
     build:
-      context: ./backend
+      <<: *backend-build
       target: worker
     environment:
       DATABASE_URL: postgresql://docmind@db:5432/docmind
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD-}
       FIGURE_SERVICE: ${FIGURE_SERVICE:-}
       DOCMIND_DEEPSEEK_API_KEY: ${DOCMIND_DEEPSEEK_API_KEY:-}
       DOCMIND_DASHSCOPE_API_KEY: ${DOCMIND_DASHSCOPE_API_KEY:-}
@@ -92,15 +132,53 @@ services:
     restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     environment:
       BACKEND_URL: http://backend:8000
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     restart: unless-stopped
+
+  # docker compose run --rm backup
+  # One file in backups/ with the database and the uploaded files, as they are at one moment.
+  backup:
+    image: pgvector/pgvector:pg17
+    profiles: [tools]
+    entrypoint: ["bash", "/scripts/backup.sh"]
+    environment: &database-tools
+      PGHOST: db
+      PGUSER: docmind
+      PGDATABASE: docmind
+      PGPASSWORD: ${POSTGRES_PASSWORD-}
+    volumes:
+      - uploads:/uploads:ro
+      - ./backups:/backups
+      - ./scripts:/scripts:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # docker compose run --rm restore FILE
+  # Puts such a file back in place of everything that is there now.
+  restore:
+    image: pgvector/pgvector:pg17
+    profiles: [tools]
+    entrypoint: ["bash", "/scripts/restore.sh"]
+    environment: *database-tools
+    volumes:
+      - uploads:/uploads
+      - ./backups:/backups:ro
+      - ./scripts:/scripts:ro
+      - ./backend/migrations/versions:/versions:ro
+    depends_on:
+      db:
+        condition: service_healthy
 
 networks:
   models:

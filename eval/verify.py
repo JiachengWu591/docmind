@@ -13,7 +13,8 @@ It checks that
 2. the rows are about exactly the questions of their split, each once, none missing;
 3. the part of eval/METRICS.md a run was made by still reads the same: sections may only be added;
 4. each line of the tables below stands in the report that shows it;
-5. the numbers in the README are the ones made here.
+5. the numbers in the README are the ones made here;
+6. the daily numbers of real use (eval/rows/ops/) are numbers only, each day once.
 
 Not in the rows, so not checked: how long a search alone takes and what the services need of memory
 (P3 report section 1.4), reading 100 scanned pages (P2 report section 3.4), Recall@5 on dev with the
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from evalset import answer_metrics as am
+from evalset import ops
 from evalset import parsing_metrics as pm
 from evalset import retrieval_metrics as rm
 from evalset.answer_metrics import TYPES, Share, share
@@ -775,8 +777,14 @@ def readme_block(rows: Rows) -> str:
         f" ({said.right.value:.1%}), {said.refusals.part} of {said.refusals.whole} right about what"
         f" is not in the documents, 95% of the answers within {am.p95(found.total_seconds):.1f} s."
         " These numbers are biased upwards: the settings were picked on the same questions.",
+        "",
+        *ops.readme(daily_rows(rows)),
     ]
     return "\n".join(lines)
+
+
+def daily_rows(rows: Rows) -> list[Row]:
+    return rows.read(ops.FILE) if rows.exists(ops.FILE) else []
 
 
 def readme_whole(rows: Rows) -> list[str]:
@@ -913,8 +921,8 @@ def with_block(readme: str, block: str) -> str:
 
 
 def row_files(repo: Path) -> dict[str, str]:
-    """Everything in eval/rows but the list itself. The daily totals of P6 (ops/) keep growing and
-    get a check of their own then."""
+    """Everything in eval/rows but the list itself. The daily numbers (ops/) keep growing and have
+    a check of their own, `check_use`."""
     folder = repo / "eval" / "rows"
     paths = [path for path in sorted(folder.rglob("*")) if path.is_file()]
     names = {path.relative_to(folder).as_posix(): path for path in paths}
@@ -988,6 +996,14 @@ def check_questions(repo: Path) -> list[str]:
     return problems
 
 
+def check_use(repo: Path) -> list[str]:
+    """Real use: numbers only, and only what may be published (eval/METRICS.md section 21)."""
+    folder = repo / "eval" / "rows" / "ops"
+    strange = [path.name for path in folder.glob("**/*") if path != folder.parent / ops.FILE]
+    problems = [f"eval/rows/ops/{name}：不该在这里，只有每天的数字能放" for name in sorted(strange)]
+    return problems + [f"eval/rows/{problem}" for problem in ops.problems(daily_rows(Rows(repo)))]
+
+
 def check_definition(repo: Path) -> list[str]:
     """A run notes the hash of METRICS.md. The document may have grown since, not changed."""
     rows = Rows(repo)
@@ -1047,8 +1063,9 @@ def check_readme(repo: Path) -> list[str]:
 
 
 def check(repo: Path) -> list[str]:
-    problems = check_files(repo)
-    if any("文件没有了" in problem for problem in problems):
+    use = check_use(repo)
+    problems = check_files(repo) + use
+    if use or any("文件没有了" in problem for problem in problems):
         return problems  # the rest would fall over them
     parts = [check_summary, check_questions, check_security, check_overview, check_after]
     parts += [check_definition]

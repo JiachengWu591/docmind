@@ -23,6 +23,16 @@ def origin_of(url: str) -> str:
     return f"{parts.scheme}://{host}:{parts.port}"
 
 
+def login_origin(url: str) -> str:
+    """The origin of an address where people can log in. Browsers drop the login cookie (Secure)
+    on plain http, except on localhost."""
+    origin = origin_of(url)
+    parts = urlsplit(origin)
+    if parts.scheme == "http" and parts.hostname not in _LOCAL_HOSTS:
+        raise ValueError(f"{origin} must use https; http is only for localhost")
+    return origin
+
+
 class DatabaseSettings(BaseSettings):
     """What the migrations need. The password may come from PGPASSWORD instead of the URL."""
 
@@ -60,13 +70,9 @@ class Settings(DatabaseSettings):
     @property
     def allowed_origins(self) -> frozenset[str]:
         extra = [url for url in self.extra_origins.split(",") if url.strip()]
-        return frozenset(origin_of(url) for url in [self.public_url, *extra])
+        return frozenset(login_origin(url) for url in [self.public_url, *extra])
 
     @model_validator(mode="after")
     def _check_addresses(self) -> Self:
-        for origin in self.allowed_origins:
-            parts = urlsplit(origin)
-            if parts.scheme == "http" and parts.hostname not in _LOCAL_HOSTS:
-                # Browsers drop the login cookie (Secure) on plain http, except on localhost.
-                raise ValueError(f"{origin} must use https; http is only for localhost")
+        _ = self.allowed_origins
         return self

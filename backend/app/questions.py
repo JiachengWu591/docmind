@@ -20,8 +20,9 @@ from answer.pipeline import WhichDocument, answer
 from app.allowance import give_back, next_day, take_one, today
 from app.auth import CurrentUser
 from app.budget import BudgetExhausted
+from app.daily import note_question
 from app.db import SessionDep
-from app.models import ChunkKind
+from app.models import ChunkKind, Outcome
 from app.spaces import AnyMember, find_access
 from retrieval.client import ModelsFailed, ModelsUnavailable
 from retrieval.search import Found
@@ -133,20 +134,25 @@ async def ask_question(
     day = today()
     # This also ends the transaction: no database connection waits for the answer.
     remaining = await take_one(session, user.id, day, limit)
-    if remaining is None:
-        raise _used_up(limit, next_day(day))
-    try:
-        result = await answer(state.sessions, state.models, state.llm, space_id, body.question)
-    except BudgetExhausted as exc:
-        await give_back(session, user.id, day)
-        raise _problem(status.HTTP_503_SERVICE_UNAVAILABLE, "BUDGET_EXHAUSTED", exc) from exc
-    except (ModelsUnavailable, ModelsFailed) as exc:
-        await give_back(session, user.id, day)
-        raise _problem(status.HTTP_503_SERVICE_UNAVAILABLE, "SEARCH_UNAVAILABLE", exc) from exc
-    except NoCompletion as exc:
-        raise _problem(status.HTTP_502_BAD_GATEWAY, "NO_ANSWER", exc) from exc
-    except AnswerRejected as exc:
-        raise _problem(status.HTTP_502_BAD_GATEWAY, "ANSWER_REJECTED", exc) from exc
+    async with note_question(state.sessions, state.llm, day, user.is_superuser) as note:
+        if remaining is None:
+            raise _used_up(limit, next_day(day))
+        try:
+            result = await answer(state.sessions, state.models, note, space_id, body.question)
+        except BudgetExhausted as exc:
+            await give_back(session, user.id, day)
+            raise _problem(status.HTTP_503_SERVICE_UNAVAILABLE, "BUDGET_EXHAUSTED", exc) from exc
+        except (ModelsUnavailable, ModelsFailed) as exc:
+            await give_back(session, user.id, day)
+            raise _problem(status.HTTP_503_SERVICE_UNAVAILABLE, "SEARCH_UNAVAILABLE", exc) from exc
+        except NoCompletion as exc:
+            raise _problem(status.HTTP_502_BAD_GATEWAY, "NO_ANSWER", exc) from exc
+        except AnswerRejected as exc:
+            raise _problem(status.HTTP_502_BAD_GATEWAY, "ANSWER_REJECTED", exc) from exc
+        if isinstance(result, WhichDocument):
+            note.outcome = Outcome.WHICH_DOCUMENT
+        else:
+            note.outcome = Outcome.ANSWERED if result else Outcome.NOT_IN_DOCUMENTS
     # The caller may have left the space in the meantime.
     await find_access(session, space_id, user)
     chinese = re.search(r"[㐀-鿿]", body.question)

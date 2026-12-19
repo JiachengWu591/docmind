@@ -35,6 +35,10 @@ POLL_SECONDS = 2.0
 SWEEP_SECONDS = 3600.0
 # How old something must be before the sweep takes it for a leftover. Longer than any upload.
 LEFTOVER_SECONDS = 24 * 3600.0
+# After reading, the parser keeps 3 GB (docs/reports/P5.md section 3.2). With nothing to do for this
+# long the process ends, which is the only way to give them back, and Docker starts a new one, which
+# loads the parser when a document comes. That takes about 10 seconds.
+REST_SECONDS = 600.0
 # Passages in one request to the model service.
 EMBED_AT_ONCE = 16
 # How long to wait for the model service in the middle of a document, while it restarts perhaps.
@@ -96,12 +100,15 @@ class Worker:
     renew_seconds: float = LEASE.total_seconds() / 4
     patience_seconds: float = PATIENCE_SECONDS
     retry_seconds: float = 5.0
+    rest_seconds: float = REST_SECONDS
     current: Job | None = None
     # Old documents whose vectors could not be made; tried again after a restart.
     not_indexed: set[uuid.UUID] = field(default_factory=set)
 
     async def run(self) -> None:
         last_sweep = -SWEEP_SECONDS
+        # When the last document was finished. None: not one yet.
+        worked: float | None = None
         waiting = False
         while True:
             if time.monotonic() - last_sweep >= SWEEP_SECONDS:
@@ -115,8 +122,13 @@ class Worker:
                 await asyncio.sleep(POLL_SECONDS)
                 continue
             waiting = False
-            if not await self.work_once():
-                await asyncio.sleep(POLL_SECONDS)
+            if await self.work_once():
+                worked = time.monotonic()
+                continue
+            if worked is not None and time.monotonic() - worked >= self.rest_seconds:
+                log.info("nothing to do, starting again without what the parser holds")
+                return self.abort(0)
+            await asyncio.sleep(POLL_SECONDS)
 
     async def sweep(self) -> None:
         existing = await self.queue.document_ids()

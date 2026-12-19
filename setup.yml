@@ -1,0 +1,14 @@
+# The first step, before anything is built: makes .env, looks at memory and disk, downloads the
+# models. See scripts/setup.py for what it does and which options it has.
+#
+#   docker compose -f setup.yml run --rm setup
+name: docmind-setup
+services:
+  setup:
+    image: python:3.12-slim
+    entrypoint: ["python", "-u", "scripts/setup.py"]
+    working_dir: /docmind
+    volumes:
+      - .:/docmind
+    # Docker's own network: so nothing is left behind.
+    network_mode: bridge

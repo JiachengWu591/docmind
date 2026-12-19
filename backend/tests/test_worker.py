@@ -662,3 +662,28 @@ def test_nothing_is_started_before_the_models_are_there(
             running.cancel()
 
     bench.run(work())
+
+
+def test_the_memory_is_given_back_after_a_while(
+    new_person: NewPerson, bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parser keeps what it has loaded for as long as the process lives."""
+    monkeypatch.setattr("ingest.worker.POLL_SECONDS", 0.01)
+    me = new_person()
+
+    async def wait(worker: Worker, seconds: float) -> None:
+        async with asyncio.timeout(seconds):
+            await worker.run()
+
+    with bench.queue() as queue:
+        worker = bench.worker(queue, FakeParser())
+        worker.rest_seconds = 0.2
+        # Nothing loaded yet, so there is nothing to give back.
+        with pytest.raises(TimeoutError):
+            bench.run(wait(worker, 1))
+        assert bench.aborted == []
+        wide = make_pdf(Page(size=(900, 600)))
+        first, second = upload(me, make_pdf(Page())), upload(me, wide)
+        bench.run(wait(worker, 20))
+    assert bench.aborted == [0]
+    assert [details(me, one)["status"] for one in (first, second)] == ["done", "done"]

@@ -7,3 +7,5 @@
 *.jpeg binary
 # Evaluation records: LF everywhere (their lock hashes do not depend on it, but diffs stay clean).
 *.jsonl text eol=lf
+# Run inside Linux containers, also from a checkout on Windows: bash stops at a CR.
+*.sh text eol=lf

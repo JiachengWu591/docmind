@@ -4,11 +4,13 @@ create-user --email ADDRESS [--admin] [--password-stdin]   create an account and
 reset-link --email ADDRESS                                 print a one-time link for a new password
 logout --email ADDRESS                                     end every login of the account
 feedback                                                   what people said about answers
+daily [--json]                                             how many questions each day, how it went
 """
 
 import argparse
 import asyncio
 import getpass
+import json
 import sys
 from collections.abc import Sequence
 
@@ -24,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.auth import RESET_LINK_LIFETIME, UserCreate, UserManager, revoke_sessions
 from app.config import Settings, origin_of
+from app.daily import days, for_me, pictures
 from app.models import Feedback, FeedbackReason
 
 
@@ -97,6 +100,13 @@ async def feedback(session: AsyncSession) -> str:
     return "\n".join(lines)
 
 
+async def daily(session: AsyncSession, as_json: bool) -> str:
+    found = await days(session)
+    if as_json:  # for eval/tools/export_ops.py: only what may be published
+        return "\n".join(json.dumps(one.published(), ensure_ascii=False) for one in found)
+    return for_me(found, await pictures(session))
+
+
 def read_password(from_stdin: bool) -> str:
     if from_stdin:
         return sys.stdin.readline().rstrip("\r\n")
@@ -118,6 +128,8 @@ async def run(args: argparse.Namespace, settings: Settings) -> str:
                     return await reset_link(manager, args.email, settings.public_url)
                 case "feedback":
                     return await feedback(session)
+                case "daily":
+                    return await daily(session, args.json)
                 case _:
                     return await logout(manager, args.email)
     finally:
@@ -138,6 +150,7 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
     for command in (create, commands.add_parser("reset-link"), commands.add_parser("logout")):
         command.add_argument("--email", required=True)
     commands.add_parser("feedback")
+    commands.add_parser("daily").add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "create-user":

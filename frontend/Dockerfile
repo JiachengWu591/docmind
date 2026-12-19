@@ -1,8 +1,6 @@
 FROM node:24-alpine AS deps
 WORKDIR /app
-# On a server in mainland China, build with
-#   docker compose build --build-arg NPM_REGISTRY=https://registry.npmmirror.com
-# npm swaps the registry.npmjs.org URLs in package-lock.json for this registry.
+# From where the packages come, for places where this one is slow: NPM_REGISTRY in .env. npm swaps the registry.npmjs.org URLs in package-lock.json for this registry.
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 COPY package.json package-lock.json ./
 RUN npm ci --registry=$NPM_REGISTRY

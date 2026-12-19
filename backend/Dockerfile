@@ -17,13 +17,19 @@ RUN useradd --create-home --uid 1000 docmind && install -d -o docmind /data/uplo
 WORKDIR /app
 # Install dependencies first so they are cached separately from the code.
 COPY pyproject.toml uv.lock ./
+# From where the packages come, for places where this one is slow (.env.example). uv compares each
+# with the checksum in uv.lock, so another address cannot bring another package.
+ARG PYPI_FILES=https://files.pythonhosted.org
+RUN sed -i "s#https://files.pythonhosted.org#$PYPI_FILES#" uv.lock
 
 
 FROM base AS worker
 
 # Fonts: Noto for Chinese; the others have the widths of Calibri, Cambria, Arial and Times, so
 # that slides keep their layout.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG APT_MIRROR=deb.debian.org
+RUN sed -i "s#deb.debian.org#$APT_MIRROR#" /etc/apt/sources.list.d/debian.sources \
+    && apt-get update && apt-get install -y --no-install-recommends \
         libreoffice-impress \
         fonts-noto-cjk fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
