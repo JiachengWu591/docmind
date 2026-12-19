@@ -274,3 +274,12 @@ def test_scripts_for_linux_have_no_windows_line_ends() -> None:
     assert re.search(r"^\*\.sh text eol=lf$", (REPO / ".gitattributes").read_text("utf-8"), re.M)
     for script in (REPO / "scripts").glob("*.sh"):
         assert b"\r" not in script.read_bytes(), script.name
+
+
+def test_ci_runs_every_test_of_the_parser() -> None:
+    """In the worker's image, which has no repository around it: the files are named one by one."""
+    tests = REPO / "backend/tests"
+    parsing = {p.name for p in tests.glob("test_*.py") if "mark.parsing" in p.read_text("utf-8")}
+    workflow = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    [command] = re.findall(r"pytest -q -m parsing .*", workflow)
+    assert set(re.findall(r"tests/(\w+\.py)", command)) == parsing - {Path(__file__).name}

@@ -55,7 +55,7 @@ export function Groups({
           onOver={onOver}
         />
       ) : (
-        <p>个人空间只有你自己能看。想和别人一起用一批资料，就建一个小组，再请他们进来。</p>
+        <p>个人空间在网页上只有你自己能看。想和别人一起用一批资料，就建一个小组，再请他们进来。</p>
       )}
       <NewGroup another={group} onMade={onSpaces} onOver={onOver} />
     </Dialog>

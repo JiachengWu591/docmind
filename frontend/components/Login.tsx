@@ -5,6 +5,8 @@ import { useId, useState, type FormEvent } from "react";
 import * as api from "@/lib/api";
 import { explain } from "@/lib/errors";
 
+import { About } from "./About";
+
 export function LoginForm({ note, onLogin }: { note: string; onLogin: () => void }) {
   const [problem, setProblem] = useState(note);
   const [busy, setBusy] = useState(false);
@@ -56,6 +58,7 @@ export function Login({ note, onLogin }: { note: string; onLogin: () => void }) 
       <p className="soft">上传资料，直接提问。每个回答都标出在哪份文件、第几页。</p>
       <LoginForm note={note} onLogin={onLogin} />
       <p className="soft small below">没有账号？要有邀请链接才能注册，请向用 docmind 的人要一个。</p>
+      <About />
     </main>
   );
 }

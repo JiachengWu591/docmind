@@ -115,7 +115,7 @@ export function Feedback({
           <span>
             允许开发者查看这条问题
             <span id={`${id}s`} className="soft small block">
-              勾上才会保存问题的原文，存在装 docmind 的这台电脑上，回答和资料不保存。取消勾选就删掉。
+              勾上才会保存问题的原文，给装 docmind 的人看，回答和资料不保存。取消勾选就删掉；刷新页面以后就不能取消了。
             </span>
           </span>
         </label>

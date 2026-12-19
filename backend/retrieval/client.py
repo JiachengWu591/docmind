@@ -1,7 +1,7 @@
 """Vectors and relevance scores from the model service (retrieval/service.py).
 
 The models are loaded once, in that service, and shared by the API and the worker. A copy takes
-1.2 GB, and the server has 8 GB for everything (DECISIONS D-022).
+almost 2 GB, and a computer at home has little to spare (DECISIONS D-022).
 """
 
 from collections.abc import Sequence

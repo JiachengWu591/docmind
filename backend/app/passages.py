@@ -1,4 +1,4 @@
-"""A chunk as a passage for a model to read: the answering model (P3) and the index.
+"""A chunk as a passage for a model to read: the answering model and the index.
 
 A description of a picture is written by a vision model and may say things the picture does not
 show. It is therefore stored apart from the words of the document (`Chunk.description`) and is

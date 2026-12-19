@@ -8,6 +8,7 @@ import { useNow } from "@/lib/hooks";
 import { duration, size } from "@/lib/text";
 import { isBusy, type Doc } from "@/lib/types";
 
+import { About } from "./About";
 import { Confirm } from "./Confirm";
 import { Plain } from "./Plain";
 
@@ -216,6 +217,7 @@ export function Files({
           ))}
         </ul>
       )}
+      <About />
 
       {deleting && (
         <Confirm

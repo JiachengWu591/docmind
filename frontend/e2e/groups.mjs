@@ -108,7 +108,7 @@ const steps = {
     await a.sees("先传一份文件");
     await upload(a, [PRIVATE]);
     await a.click("小组");
-    await a.sees("个人空间只有你自己能看");
+    await a.sees("个人空间在网页上只有你自己能看");
     await focus(a, "dialog input[name=name]");
     await a.type("青藤工作室");
     await a.press("Enter");

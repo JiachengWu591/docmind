@@ -7,6 +7,7 @@ import * as api from "@/lib/api";
 import { explain, isExpired } from "@/lib/errors";
 import type { Me } from "@/lib/types";
 
+import { About } from "./About";
 import { LoginForm } from "./Login";
 import { chosen, DIFFERENT, NewPassword } from "./NewPassword";
 import { Plain } from "./Plain";
@@ -18,11 +19,12 @@ type Stage =
   | { name: "out"; account: boolean; note: string }
   | { name: "in"; me: Me; problem: string };
 
-/** What the others in the group will see. Said before somebody joins, not after. */
+/** Who will see what. Said before somebody joins, not after. */
 function WhatOthersSee() {
   return (
     <p className="soft small">
-      加入以后，小组里的人能看到你的邮箱，和你传到小组里的文件。你的个人空间只有你自己能看。
+      加入以后，小组里的人能看到你的邮箱，和你传到小组里的文件，看不到你的个人空间。装 docmind
+      的人在自己的电脑上能看到所有文件。提问时，问题和找到的文字会发给 DeepSeek。
     </p>
   );
 }
@@ -159,6 +161,7 @@ export function Invite() {
           )}
         </>
       )}
+      <About />
     </main>
   );
 }

@@ -16,6 +16,7 @@ from evalset.frozen import digest
 
 REPORTS = [verify.P2, verify.P3, verify.P4, verify.P5]
 NEEDED = ["eval/rows", "eval/locks", "eval/METRICS.md", "README.md", verify.STEP, *REPORTS]
+NEEDED += ["eval/public_demo/qa.jsonl", "eval/public_demo/refusal.jsonl"]
 Row = dict[str, Any]
 
 
@@ -83,6 +84,14 @@ def remove_last_row(repo: Path) -> None:
         (
             replace("eval/rows/p5/walk.jsonl", '"which": false', '"which": true'),
             "walk.jsonl：被改过",
+        ),
+        (
+            replace("README.md", "14 of 16 answered right", "16 of 16 answered right"),
+            "README.md：数字",
+        ),
+        (
+            replace("eval/rows/p5/public-demo-judged.jsonl", '"wrong"', '"right"'),
+            "public-demo-judged.jsonl：和记的不一样",
         ),
     ],
 )

@@ -8,6 +8,7 @@ import asyncio
 import logging
 import os
 import signal
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -43,6 +44,9 @@ REST_SECONDS = 600.0
 EMBED_AT_ONCE = 16
 # How long to wait for the model service in the middle of a document, while it restarts perhaps.
 PATIENCE_SECONDS = 600.0
+# Touched again and again as long as the worker does something, also while it reads for an hour.
+# docker-compose.yml looks how old it is, so that `docker compose ps` can say if it hangs.
+ALIVE = Path(tempfile.gettempdir()) / "docmind-worker-alive"
 
 
 class WorkerSettings(DatabaseSettings):
@@ -50,7 +54,7 @@ class WorkerSettings(DatabaseSettings):
     # Docling's folder, see scripts/download_models.py.
     models_dir: Path = Path("/models")
     soffice: str = "soffice"
-    # The cores of the server (DECISIONS D-005).
+    # As many cores as the speed was measured with (docs/reports/P3.md).
     threads: int = Field(default=4, ge=1)
     # Where the vectors come from: retrieval/service.py.
     models_url: str = "http://models:8100"
@@ -101,6 +105,7 @@ class Worker:
     patience_seconds: float = PATIENCE_SECONDS
     retry_seconds: float = 5.0
     rest_seconds: float = REST_SECONDS
+    alive: Path | None = None
     current: Job | None = None
     # Old documents whose vectors could not be made; tried again after a restart.
     not_indexed: set[uuid.UUID] = field(default_factory=set)
@@ -111,6 +116,7 @@ class Worker:
         worked: float | None = None
         waiting = False
         while True:
+            self._show_alive()
             if time.monotonic() - last_sweep >= SWEEP_SECONDS:
                 last_sweep = time.monotonic()
                 await self.sweep()
@@ -235,10 +241,15 @@ class Worker:
     async def _keep(self, job: Job) -> None:
         while True:
             await asyncio.sleep(self.renew_seconds)
+            self._show_alive()
             try:
                 await self.queue.renew(job)
             except Exception as exc:  # the database may be restarting; the lease lasts a while
                 log.warning("%s: lease not renewed, %s", job.document_id, type(exc).__name__)
+
+    def _show_alive(self) -> None:
+        if self.alive is not None:
+            self.alive.touch()
 
     async def stop(self) -> None:
         """On SIGTERM: hand the document back and leave, the parser cannot be interrupted."""
@@ -277,6 +288,7 @@ async def main() -> None:
         ),
         models=HttpModels(settings.models_url.rstrip("/")),
         max_seconds=settings.max_minutes * 60,
+        alive=ALIVE,
     )
     if os.name != "nt":
         loop = asyncio.get_running_loop()

@@ -5,17 +5,21 @@
  * a part of the page. It is text (DECISIONS D-032). That a browser would refuse to load anything
  * from outside even then is in lib/policy.test.ts.
  */
+import { readFileSync } from "node:fs";
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { Answer, Citation, Doc, Invitation } from "@/lib/types";
 
+import { About } from "./About";
 import { Ask } from "./Ask";
 import { feedbackOf } from "./Feedback";
 import { Files, statusText } from "./Files";
 import { Invitations } from "./Invitations";
 import { Login } from "./Login";
 import { Plain } from "./Plain";
+import { Prose } from "./Prose";
 import { FIRST, Sources } from "./Sources";
 import { Turn, Writing, type Asked } from "./Turn";
 
@@ -40,7 +44,11 @@ const OURS = new Set(
     "progress section select span strong summary textarea ul").split(" "),
 );
 
-function check(html: string) {
+/** The one link that is on these pages, always the same: to what stands in docs/PRIVACY.md. */
+const ABOUT = renderToStaticMarkup(<About />);
+
+function check(page: string) {
+  const html = page.replace(ABOUT, "");
   const tags = [...html.matchAll(/<\/?([a-z][a-z0-9]*)/gi)].map((match) => match[1].toLowerCase());
   expect(tags.length).toBeGreaterThan(0);
   expect(tags.filter((tag) => !OURS.has(tag))).toEqual([]);
@@ -155,6 +163,35 @@ describe("words of somebody else are only letters", () => {
     expect(() => check(html)).toThrow();
     expect(() => check('<p style="x">')).toThrow();
     check(renderToStaticMarkup(<Plain text={NASTY} />));
+  });
+});
+
+describe("what is said about privacy", () => {
+  const text = readFileSync("../docs/PRIVACY.md", "utf8");
+  const html = renderToStaticMarkup(<Prose text={text} />);
+
+  it("can be found before logging in, and next to the files", () => {
+    expect(ABOUT).toContain('href="/privacy"');
+    // Not in the same tab: questions and answers would be gone from the page.
+    expect(ABOUT).toContain('target="_blank"');
+    expect(renderToStaticMarkup(<Login note="" onLogin={nothing} />)).toContain(ABOUT);
+    expect(files([doc()])).toContain(ABOUT);
+  });
+
+  it("is the whole text of the file, with no sign of Markdown left over", () => {
+    const words = html.replace(/<[^>]+>/g, "");
+    expect(words).not.toMatch(/\*\*|`|\]\(|^#|\|/m);
+    const plain = text.replace(/\]\([^)]*\)|^\|[-|]+\|$|^- |^#+ |[*`|[\]\s]/gm, "");
+    const shown = words.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s/g, "");
+    expect(shown).toBe(plain);
+    expect(html.match(/<table>/g)?.length).toBeGreaterThan(2);
+  });
+
+  it("only leads to pages that are meant", () => {
+    const links = [...html.matchAll(/href="([^"]*)"/g)].map((match) => new URL(match[1]).host);
+    expect(new Set(links)).toEqual(
+      new Set(["cdn.deepseek.com", "api-docs.deepseek.com", "github.com"]),
+    );
   });
 });
 

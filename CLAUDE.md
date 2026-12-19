@@ -27,6 +27,8 @@
 - **不自己写密码学或认证逻辑**，用成熟的库。
 - **不提交任何密钥**；大模型 API 的月费用上限写死在配置里。
 - **仓库是公开的**，推上去谁都能看到，以后删了历史里也还在。举例子用自己编的，不抄课件、论文和用户的资料。
+- **改了存的或发出去的东西，要同时改 `docs/PRIVACY.md`**：加表、加列、改保留时间、多发一样给外部服务都算。
+  `backend/tests/test_privacy.py` 会核对，但只认得出数目和名字，意思对不对要自己看。
 - **README 里的数字不手改**，一律由 `eval/verify.py` 从 `eval/rows/` 里提交的逐题结果和每天的运行汇总
   （`eval/rows/ops/`）重新生成。
 
@@ -85,8 +87,8 @@
 ## 常用命令
 
 ```
-cp .env.example .env                 # 第一次：复制后填好密码和 AUTH_SECRET（.env 不提交）
-docker compose up -d                 # 启动全部服务，后端启动时自动升级数据库
+docker compose -f setup.yml run --rm setup   # 第一次：建好 .env（密钥自己填，不提交），下载模型
+docker compose up -d --wait          # 启动全部服务，后端启动时自动升级数据库
 docker compose exec backend python -m app.cli create-user --admin --email <邮箱>   # 建账号，密码在提示后输入
 docker compose -f backend/compose.test.yml up -d --wait   # 后端测试用的数据库（数据在内存里）
 cd backend && uv sync && uv run pytest -q

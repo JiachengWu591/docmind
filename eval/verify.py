@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from evalset import answer_metrics as am
-from evalset import ops
+from evalset import ops, public_demo
 from evalset import parsing_metrics as pm
 from evalset import retrieval_metrics as rm
 from evalset.answer_metrics import TYPES, Share, share
@@ -521,7 +521,8 @@ def all_tables(rows: Rows) -> list[Table]:
         if am.has_verdicts(rows.read("p3/answers-3.jsonl")):
             made += [verdict_table, not_right_table, second_look_table]
             made += [group_table, agreement_table, dev_table]
-    return [*(make(rows) for make in made), *security_tables(rows), *overview_tables(rows)]
+    later = [*security_tables(rows), *overview_tables(rows), *demo_tables(rows)]
+    return [*(make(rows) for make in made), *later]
 
 
 # --- P4: security ---------------------------------------------------------------------------------
@@ -707,6 +708,32 @@ def check_overview(repo: Path) -> list[str]:
     return problems
 
 
+# --- P5: the public demo set ----------------------------------------------------------------------
+
+
+def demo(rows: Rows) -> tuple[Path, list[Row], list[Row]]:
+    return rows.repo, rows.read(public_demo.ASKED), rows.read(public_demo.JUDGED)
+
+
+def demo_tables(rows: Rows) -> list[Table]:
+    if not rows.exists(public_demo.JUDGED):
+        return []
+    return [Table(P5, "公开演示集", public_demo.table(*demo(rows)))]
+
+
+def check_demo(repo: Path) -> list[str]:
+    rows = Rows(repo)
+    if not rows.exists(public_demo.JUDGED):
+        return []
+    notes = rows.notes(public_demo.NOTES)
+    found = [f"eval/rows/{public_demo.ASKED}：{one}" for one in public_demo.problems(*demo(rows))]
+    made = {"rows_sha256": public_demo.ASKED, "judged_sha256": public_demo.JUDGED}
+    for key, name in made.items():
+        if notes[key] != digest((rows.folder / name).read_bytes()):
+            found.append(f"eval/rows/{name}：和记的不一样")
+    return found
+
+
 # --- The README -----------------------------------------------------------------------------------
 
 
@@ -778,6 +805,7 @@ def readme_block(rows: Rows) -> str:
         f" is not in the documents, 95% of the answers within {am.p95(found.total_seconds):.1f} s."
         " These numbers are biased upwards: the settings were picked on the same questions.",
         "",
+        *([*public_demo.readme(*demo(rows)), ""] if rows.exists(public_demo.JUDGED) else []),
         *ops.readme(daily_rows(rows)),
     ]
     return "\n".join(lines)
@@ -1020,7 +1048,7 @@ def check_definition(repo: Path) -> list[str]:
     ]
     runs += [
         name.removesuffix(".jsonl")
-        for name in (OVERVIEW, FINAL, WALK, AGAIN, PICK)
+        for name in (OVERVIEW, FINAL, WALK, AGAIN, PICK, public_demo.ASKED)
         if rows.exists(name)
     ]
     if rows.exists(TEST_ROUTE) and rows.notes(TEST_ROUTE)["metrics_sha256"] not in known:
@@ -1067,7 +1095,14 @@ def check(repo: Path) -> list[str]:
     problems = check_files(repo) + use
     if use or any("文件没有了" in problem for problem in problems):
         return problems  # the rest would fall over them
-    parts = [check_summary, check_questions, check_security, check_overview, check_after]
+    parts = [
+        check_summary,
+        check_questions,
+        check_security,
+        check_overview,
+        check_after,
+        check_demo,
+    ]
     parts += [check_definition]
     for part in (*parts, check_reports, check_readme):
         problems += part(repo)

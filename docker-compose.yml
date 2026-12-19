@@ -13,8 +13,8 @@ x-backend-build: &backend-build
 
 services:
   db:
-    # Plain Postgres with the pgvector extension available. Whether retrieval uses
-    # pgvector or Qdrant is decided in P0 (DECISIONS D-004); app data lives here either way.
+    # Postgres with the pgvector extension: accounts, what was read from the files, and the vectors
+    # (DECISIONS D-004).
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_DB: docmind
@@ -129,11 +129,19 @@ services:
       # The backend has brought the database up to date by then.
       backend:
         condition: service_healthy
+    healthcheck:
+      # It has no port. ingest/worker.py touches this file at least every 30 seconds.
+      test: ["CMD-SHELL", "find /tmp/docmind-worker-alive -mmin -2 | grep -q ."]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
+      additional_contexts:
+        docs: ./docs
       args:
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     environment:
@@ -143,6 +151,11 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   # docker compose run --rm backup

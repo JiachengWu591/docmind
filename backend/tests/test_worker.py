@@ -5,6 +5,7 @@ import itertools
 import logging
 import os
 import threading
+import time
 import uuid
 from collections.abc import Callable, Coroutine, Iterator, Sequence
 from contextlib import contextmanager
@@ -659,6 +660,31 @@ def test_nothing_is_started_before_the_models_are_there(
             assert await asyncio.to_thread(outcome, person, document_id) == ("queued", None)
             bench.models.is_ready = True
             await wait_for("done")
+            running.cancel()
+
+    bench.run(work())
+
+
+def test_it_shows_that_it_is_alive(new_person: NewPerson, bench: Bench, tmp_path: Path) -> None:
+    """docker-compose.yml looks at this file, and `docker compose ps` says what it found."""
+    upload(new_person(), make_pdf(Page()))
+    alive = tmp_path / "alive"
+    again = threading.Event()
+
+    def reading() -> None:
+        # The loop does not come around while a document is read, and that can take an hour.
+        alive.unlink()
+        for _ in range(500):
+            if alive.exists():
+                return again.set()
+            time.sleep(0.02)
+
+    async def work() -> None:
+        with bench.queue() as queue:
+            worker = bench.worker(queue, FakeParser(during=reading))
+            worker.alive, worker.renew_seconds = alive, 0.05
+            running = asyncio.create_task(worker.run())
+            assert await asyncio.to_thread(again.wait, 15)
             running.cancel()
 
     bench.run(work())

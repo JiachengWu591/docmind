@@ -6,26 +6,40 @@
 questions, and get answers that cite the file and page. Click a citation to open the page with the cited region
 highlighted.*
 
-> **Status: in development (phase P5 of P0–P7). Nothing is released.** The features below are the
-> v0.1.0 goal. Numbers appear in this README only after they have been measured, and
-> `eval/verify.py` makes every one of them again from committed per-question results.
-> Design and acceptance criteria: [PROJECT_SPEC.md](PROJECT_SPEC.md) (Chinese).
->
-> There is no hosted version. docmind runs on your own computer with Docker, with your own API key:
-> [what you need](#what-you-need), [install](#install), [day to day](#day-to-day),
-> [letting others in](#letting-others-in), [if something goes wrong](#if-something-goes-wrong).
+> **Status: v0.1.0 is being prepared for release.** There is no hosted version: docmind runs on
+> your own computer with Docker, with your own API key. The web page is in Chinese only.
 
-## What v0.1.0 will do
+![An answer with its sources, and the page of the original with the place it comes from marked](docs/images/answer.png)
 
-- Ingest text PDFs, scanned PDFs, images and PPTX in the background. Slides and images are
-  converted to PDF first, so every citation opens in the same viewer. Then: OCR for scans, layout
-  and table structure, image descriptions. Every chunk keeps its file and the page regions it
-  covers, so a paragraph or table that crosses a page break is still highlighted in full.
-- Answer in Chinese or English, with citations. An answer whose citations fail a deterministic
-  check is dropped. When the documents do not contain the answer, it says so instead of guessing.
-- Keep each user's or group's space apart: the space filter sits inside the retrieval query, and a
-  second check rejects any citation from another space.
-- Let users rate answers and delete what they uploaded.
+[What it does](#what-it-does) · [What you need](#what-you-need) · [Install](#install) ·
+[Day to day](#day-to-day) · [Letting others in](#letting-others-in) · [Results](#results-so-far) ·
+[Limits](#known-limits) · [Privacy](#privacy) · [Changes](CHANGELOG.md)
+
+## What it does
+
+- **Reads** text PDFs, scanned PDFs, PNG and JPG images and PPTX slides, up to 100 MB each, in the
+  background: the text, scans with OCR, and tables with their rows and columns. A page that could
+  not be read in full is marked as such. Pictures are described by a model only if you switch that
+  on.
+- **Answers** questions in Chinese or English, in the language of the question, and names the file
+  and the page of every source. Click one, and the original opens with the place marked, also when
+  a paragraph or a table goes on over a page break.
+- **Summarizes** a whole file if you name it, and asks which one you mean if that is not clear.
+- **Says so** when your files do not contain the answer. An answer whose sources do not pass a
+  check is not shown at all.
+- **Keeps spaces apart.** Everybody has a space of their own, and can start groups and invite
+  others with a link. Nobody sees or finds files of a space they are not in.
+- **Stays within limits**: ¥50 a month for everybody together and 100 questions a day for one
+  person.
+- Files can be deleted, with everything made from them. One command makes a backup, one restores it.
+
+<p>
+<img src="docs/images/group.png" width="66%" alt="A group: who is in it, and links that let others in">
+<img src="docs/images/phone.png" width="27%" alt="The same page on a phone">
+</p>
+
+What it does not do: read Word or Excel files, remember the question before (each one stands
+alone), keep questions and answers after the page is loaded again, or let two people edit anything.
 
 <!-- install: start -->
 ## What you need
@@ -216,7 +230,7 @@ Then set `PUBLIC_URL` in `.env` to the address people open, for example `PUBLIC_
 **What it means:**
 
 - On the internet everybody sees the login page and can guess passwords. Guesses are limited, but there is no second factor.
-- What others upload is stored on your computer, not encrypted. You can read all of it, and should tell them so.
+- What others upload is stored on your computer, not encrypted. You can read all of it. Show them [what is stored and sent](docs/PRIVACY.md) before they join; the login page links to it too.
 - All questions are paid with your key, up to ¥50 a month in all.
 - The computer has to stay on, and keeping the system, Docker and docmind up to date is up to you. Nobody else watches it.
 
@@ -260,11 +274,11 @@ If the computer itself has little: close other programs while building, upload o
 | `required variable POSTGRES_PASSWORD is missing a value` | There is no `.env` yet. Begin with step 2 |
 | `service "check" didn't complete successfully` | `docker compose logs check` says what is missing, in Chinese |
 | `port is already allocated` or `ports are not available` | Another program has port 3000 or 8000. Change `WEB_PORT` in `.env` (and the port in `PUBLIC_URL`), or `API_PORT` |
-| Images do not download: `timeout awaiting response headers`, `TLS handshake timeout` | The way to Docker Hub is not reliable. Run it again, what is there stays. If that does not help, give Docker a proxy (Docker Desktop → Settings → Resources → Proxies) or a registry mirror |
+| Images do not download: `timeout awaiting response headers`, `TLS handshake timeout` | The way to Docker Hub or ghcr.io is not reliable. Run it again, what is there stays. If that does not help, give Docker a proxy (Docker Desktop → Settings → Resources → Proxies) or a registry mirror |
 | Downloads while building are slow | In mainland China run step 2 again with `--china`, then build again. PyTorch still comes from its own server, about 200 MB |
 | The page says 搜索用的模型服务没有准备好 | Wait a minute or two after a start. If it stays: `docker compose logs models` |
 | A file is never finished, or 处理时反复出错 | Most likely not enough memory, see above. `docker compose logs worker` shows whether it starts again and again |
-| After logging in you are back at the login | The address has to be exactly `PUBLIC_URL`: `http://localhost:3000` is not `http://127.0.0.1:3000`. Safari does not work |
+| After logging in you are back at the login | The address has to be exactly `PUBLIC_URL`: `http://localhost:3000` is not `http://127.0.0.1:3000`. In Safari it probably does not work at all |
 | There is a docmind on this computer already and you want another | If their folders have the same name they share one database. Before the first start of the new one, take the `#` away from `COMPOSE_PROJECT_NAME=docmind2` in its `.env`, and change both ports |
 | It does not start after a change of `POSTGRES_PASSWORD` | Change it back: the database remembers the password of its first start |
 | You want to make `AUTH_SECRET` yourself | `docker run --rm python:3.12-slim python -c "import secrets; print(secrets.token_urlsafe(48))"` |
@@ -302,6 +316,8 @@ A second, harder round, with summaries, which have to use the part with the orde
 
 While choosing the settings, on the dev questions, with answers judged by Claude and not by a person: 61 of 70 answered right (87.1%), 15 of 16 right about what is not in the documents, 95% of the answers within 1.2 s. These numbers are biased upwards: the settings were picked on the same questions.
 
+**The public demo set**, which anybody can run again: four openly licensed documents, 16 questions they answer and 5 they do not, asked once with the settings of a new installation. 14 of 16 answered right, 1 more in part (95% CI 64%–97%), 5 of 5 right about what is not in the documents, and 14 of the 16 answers supported by the pages they cite. Judged by Claude and not by a person, but the questions, the answers and the verdicts are all in [eval/rows/p5](eval/rows/p5), so judge for yourself. How to run it: [eval/tools/ask_public_demo.py](eval/tools/ask_public_demo.py).
+
 Real use, from the daily numbers of the author's own installation: **none yet**. Nothing has been recorded so far, so there is nothing to say about speed, cost and errors in everyday use.
 <!-- verify.py writes this: end -->
 
@@ -324,13 +340,37 @@ Real use, from the daily numbers of the author's own installation: **none yet**.
 
 ## Privacy
 
-Uploaded files, question text and the private evaluation set never enter this repository. Logs
-record counts, timing, cost and error types, not questions; only daily totals of those, with no
-user identifiers, are committed. Answering calls an external LLM API,
-so the relevant passages are sent to it; exactly what goes where will be documented in
-`docs/PRIVACY.md` for v0.1.0.
+The whole story is in [docs/PRIVACY.md](docs/PRIVACY.md) (Chinese), and on the page `/privacy` of
+every installation. In short:
 
-## Known limits, stated in advance
+- Files, the text read from them and the accounts are on the computer docmind runs on, not
+  encrypted. Whoever runs it can read all of them. The author of docmind gets nothing.
+- **Every question is sent to DeepSeek**, together with the names of the files in that space, and
+  then with the passages that were found, or the whole text of a file you want summarized.
+  Pictures are sent only if descriptions are switched on. Nothing else leaves the computer.
+  DeepSeek's own documents do not say whether what comes through its API is used for training.
+- Questions and answers are not stored and not logged, except for a question that somebody allowed
+  to be read when rating its answer.
+- A deleted file is gone at once, but is still in the backups made before. There is no way yet to
+  delete a single account.
+
+Uploaded files, questions and the private evaluation set never enter this repository.
+
+## Known limits
+
+In use:
+
+- **Photos of a screen and complicated tables are read badly**, see the two targets that were not
+  met. Look at the original when an answer is about one of these.
+- A long file does not fit into one request: of more than about 60 to 80 passages (some 30 pages) a
+  summary only uses a part, spread evenly, and says so.
+- Formulas can lose a root or a fraction line when they are read, and then come out wrong in an
+  answer.
+- Files are read one at a time. A scan takes 5 to 10 seconds a page.
+- A login cannot be used to change the password; whoever runs docmind makes a link for that.
+- Not tried: macOS, ARM64, Safari, Firefox, a real domain. There is no automatic backup.
+
+In the results:
 
 - The evaluation questions were drafted by Claude, about one person's documents, and that person is
   also the main user. They may be easier than real questions, and results may not carry over to
@@ -339,14 +379,16 @@ so the relevant passages are sent to it; exactly what goes where will be documen
   LLM second rater is an upper bound, not a substitute for a second human judge. In the first
   run on the test set the LLM was the first to find every fault in an answer that was given, so a
   mistake that both missed does not show.
-- Real usage is mostly the author's own, logged over at least two weeks; any other users are
-  reported as they are.
+- There is no real use to report yet. The author starts using docmind every day with this version.
+
+In its safety:
+
 - The check of the citations looks at where the cited passages belong, not at the words of the
   answer. If passages of another space ever reached the model, an answer that used them and cited
   only its own would pass. What prevents that is the filter inside the search query, and a second
   look at the passages before they are sent.
-- In v0.1 the model calls no tools and takes no actions, so text injected into a document can at
-  worst distort an answer. That is reduced, not removed.
+- The model calls no tools and takes no actions, so text injected into a document can at worst
+  distort an answer. That is reduced, not removed.
 
 ## Related
 
@@ -354,6 +396,8 @@ so the relevant passages are sent to it; exactly what goes where will be documen
   should live in a shared RAG index; docmind follows its result.
 - [zh-ipi-bench](https://github.com/JiachengWu591/zh-ipi-bench): the style of the document-injection
   tests.
+
+docmind has nothing to do with Alibaba Cloud's Document Mind, which is called docmind in places.
 
 ## License
 

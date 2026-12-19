@@ -22,6 +22,8 @@ RUN addgroup -S -g 1001 nodejs && adduser -S -u 1001 -G nodejs nextjs
 COPY --from=build /app/public ./public
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
+# The page /privacy shows it. `docs` is the folder of that name, see docker-compose.yml.
+COPY --from=docs PRIVACY.md /docs/PRIVACY.md
 USER nextjs
 EXPOSE 3000
 CMD ["node", "server.js"]

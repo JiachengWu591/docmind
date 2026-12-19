@@ -118,12 +118,14 @@ jobs:
           docker compose up -d --wait
           SMOKE_PASSWORD=ci-only-password python3 scripts/smoke_upload.py \
             ci@example.com backend/tests/data/slides.pptx --there
+      # Only these two files: some of the others read files of the repository, which the image does
+      # not have. backend/tests/test_preflight.py sees to it that none is forgotten here.
       - name: Parser, LibreOffice, fonts and bge-m3 inside the worker's image
         run: >-
           docker compose run --rm --no-deps --user root
           --volume ./backend/tests:/app/tests:ro --volume ./models/BAAI:/bge:ro worker
           sh -c "uv sync --frozen --no-install-project --extra ingest --quiet &&
-          pytest -q -m parsing -p no:cacheprovider"
+          pytest -q -m parsing -p no:cacheprovider tests/test_parsing.py tests/test_bge.py"
       - if: failure()
         run: docker compose logs
       - if: always()

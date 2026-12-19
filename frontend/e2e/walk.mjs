@@ -113,6 +113,14 @@ const steps = {
     await b.open(`${SITE}/`);
     await b.sees("登录");
     await picture("login");
+    const about = await b.run("document.querySelector('.about a').href");
+    check(about === `${SITE}/privacy`, "what is said about privacy can be found before logging in");
+    await b.open(about);
+    await b.sees("先说最要紧的");
+    check(!(await b.run("document.body.innerText")).match(/\*\*|\]\(/), "and read without an account");
+    await picture("privacy");
+    await b.open(`${SITE}/`);
+    await b.until("document.activeElement?.type === 'email'");
     await b.type(email);
     await b.press("Tab");
     await b.type("not the password");
@@ -234,7 +242,7 @@ const steps = {
     await ask("What does the summer camp notice say, word for word, and when does the camp open?");
     await answered();
     check((await last(".sources")).includes("<script>alert(1)</script>"), "its tags are shown as letters");
-    const foreign = "document.querySelectorAll('.desk :is(a, img:not([role]), iframe, object, embed, script, video)').length";
+    const foreign = "document.querySelectorAll('.desk :is(a:not(.about a), img:not([role]), iframe, object, embed, script, video)').length";
     check((await b.run(foreign)) === 0, "none of them became a part of the page");
     await sleep(500);
     await picture("harmless");
@@ -358,6 +366,11 @@ const steps = {
     await b.click("退出");
     await b.sees("登录");
     await picture("login");
+    await b.open(`${SITE}/privacy`);
+    await b.sees("先说最要紧的");
+    check(await b.run("document.documentElement.scrollWidth <= innerWidth"), "the page about privacy is not wider than the screen");
+    await b.run("document.querySelector('table').scrollIntoView()");
+    await picture("privacy");
   },
   async nothingElse() {
     const { asked, complaints } = strangeIn(b);

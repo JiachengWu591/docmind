@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import ApiCall
 
-# For everything together: pictures now, answers from P3 on (DECISIONS D-018).
+# For everything together: pictures and answers (DECISIONS D-018).
 MONTHLY_LIMIT_CNY = Decimal(50)
 
 BEIJING = timezone(timedelta(hours=8))

@@ -27,7 +27,7 @@ class ServiceSettings(BaseSettings):
     bge_dir: Path = Path("/bge")
     # Its folder there. Empty: there is no reranking.
     reranker: str = ""
-    # The cores of the server (DECISIONS D-005).
+    # As many cores as the speed was measured with (docs/reports/P3.md).
     threads: int = Field(default=4, ge=1)
 
 

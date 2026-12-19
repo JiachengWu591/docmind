@@ -129,7 +129,9 @@ def test_what_the_readme_says_about_use() -> None:
 def repo(tmp_path: Path) -> Path:
     for name in ("eval/rows", "eval/locks", "docs/reports"):
         shutil.copytree(REPO / name, tmp_path / name)
-    for name in ("README.md", "eval/METRICS.md", "backend/answer/whole.py"):
+    files = ["README.md", "eval/METRICS.md", "backend/answer/whole.py"]
+    files += ["eval/public_demo/qa.jsonl", "eval/public_demo/refusal.jsonl"]
+    for name in files:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / name, tmp_path / name)
     return tmp_path
