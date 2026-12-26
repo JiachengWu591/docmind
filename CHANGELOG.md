@@ -3,7 +3,7 @@
 写给用 docmind 的人看：每个版本能多做什么、有什么要小心。升级的做法见 [README](README.zh.md#升级)。
 In Chinese first, then in English.
 
-## 0.1.0（还没有发布）
+## 0.1.0（2026-12-26）
 
 第一个版本。装在自己的电脑上用，网页是中文的。
 

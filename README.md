@@ -6,7 +6,7 @@
 questions, and get answers that cite the file and page. Click a citation to open the page with the cited region
 highlighted.*
 
-> **Status: v0.1.0 is being prepared for release.** There is no hosted version: docmind runs on
+> **Status: v0.1.0, the first version, released on 2026-12-26.** There is no hosted version: docmind runs on
 > your own computer with Docker, with your own API key. The web page is in Chinese only.
 
 ![An answer with its sources, and the page of the original with the place it comes from marked](docs/images/answer.png)
@@ -117,6 +117,8 @@ The first time takes a few minutes, as it also downloads the image of the databa
 ```
 docker compose logs check
 ```
+
+`check` showing `Exited` while the others are `Healthy` is as it should be: it looks once and is done.
 
 ### 6. The first account, an administrator
 
